@@ -31,7 +31,7 @@ A rename, removal or restyle (`app-development:product-ux.md` §1) also covers:
 
 ## 3 · Guided flows
 
-**A grid of months or days can be selected by dragging. Default.**
+**A grid of calendar days or time slots can be selected by dragging. Default.**
 
 - A plain tap still toggles one cell, and the page still scrolls: start the drag only after the finger rests.
 - Give TalkBack and keyboard users a way that needs no drag.
@@ -67,7 +67,8 @@ must act on stays on the page: a snackbar disappears.
   request.
 - `dataSync` has a daily budget from Android 15 (`target-sdk-gotchas.md`). Google's advice on which to choose:
   <https://developer.android.com/about/versions/15/changes/datasync-migration>.
-- The notification says "Working. You can leave the app." Set a public version for the lock screen that says less.
+- The notification says what is happening in neutral words, such as "Export in progress". Set a public version
+  for the lock screen that says less.
 
 **Permissions** are asked for at the feature that needs them, and a refusal leaves another way to finish
 (`permissions-storage-cloud.md`).
@@ -96,7 +97,8 @@ must act on stays on the page: a snackbar disappears.
 | The least location | `ACCESS_COARSE_LOCATION`, asked for at the question that uses it | Store the place name, not the coordinates. A geocoder may send them to a service: say so, and let people type a place |
 
 **App lock reacts to events, so each event is a test case:** the app opens, the screen goes off, a minute away, back
-from another app, and the phone unlocked with the app already in front. One app's lock failed on the last one:
+from another app, and the phone unlocked with the app already in front. The last is the easiest to miss. Failure
+modes to look for:
 
 - **The prompt started while the phone was locking,** and the system cancelled it. Wait for window focus, screen on
   and no keyguard.
@@ -105,7 +107,8 @@ from another app, and the phone unlocked with the app already in front. One app'
 - **A cancel is not an error.** Show no message. If the system cancelled it, ask once more, never in a loop.
 - **Ignore a result from before the phone locked.**
 
-That fix came from reading the code and had not been confirmed on a phone when this was written. Test yours on one.
+These come from reading code and platform behaviour, and not every one has been confirmed on a phone. Test each
+on one.
 
 **A second launcher icon or name** is an `activity-alias` that a setting enables. Clearing the app's storage resets the
 setting, but Android keeps the alias. Compare the two at every start, and enable the new alias before disabling the
@@ -130,7 +133,7 @@ Add these to `app-development:product-ux.md` §13:
 3. Does each screen hold at 200% font size, on a narrow phone, with the keyboard open?
 4. Is the last item on every scrolling page clear of the bottom bar and the system bars?
 5. Was the flow run on a build shrunk by R8, not only on debug?
-6. Did every regular expression run on a device? Android uses ICU, not the JDK's engine
-   (<https://developer.android.com/reference/java/util/regex/Pattern>). One app's `(?U)` passed every JVM test and
-   crashed each page that used it.
+6. Did every regular expression run on a device? Android's engine is not the JDK's, so a pattern or flag that
+   passes a host test can fail on a phone
+   (<https://developer.android.com/reference/java/util/regex/Pattern>).
 7. Were permission refusals, blocked notifications and the launcher alias checked on a device?
