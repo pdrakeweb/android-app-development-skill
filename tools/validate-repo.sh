@@ -92,6 +92,19 @@ if need node; then
   fi
 fi
 
+# ---- release plan ------------------------------------------------------------
+head_ "Release plan"
+# The release queue's arithmetic: pure functions, so they run wherever PowerShell 7 is.
+if command -v pwsh >/dev/null 2>&1; then
+  if out="$(pwsh -NoProfile -File tools/test-release-plan.ps1)"; then
+    ok "release plan ($(printf '%s\n' "$out" | grep -c '^ok') checks)"
+  else
+    bad "release plan:"; printf '%s\n' "$out" | grep -v '^ok' | sed 's/^/        /'
+  fi
+else
+  printf '      pwsh not installed — skipping the release plan test\n'
+fi
+
 # ---- JSON --------------------------------------------------------------------
 head_ "JSON"
 if need python3; then
