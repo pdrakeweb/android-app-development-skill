@@ -1,6 +1,6 @@
 ---
 name: android-app-development
-version: 0.10.0
+version: 0.11.0
 description: Guides building native Android apps (Kotlin, Jetpack Compose, Hilt) end to end — a structured intake interview, a spec, a plan approved before any code, an adversarial audit, an agent-executable test suite, and a beta release. Use when starting a new Android app, resuming or reviewing an existing one, setting up an Android toolchain or phone/tablet/Wear OS emulator, auditing before release, writing agent-executable test scenarios, triaging a bug report from real hardware, or specifying permissions, storage, or cloud sync. Do NOT use for iOS, Flutter, React Native or other cross-platform frameworks, for general Kotlin or JVM questions unrelated to an Android app, or for a one-off Android API question that needs an answer rather than a project.
 license: Apache-2.0
 compatibility: Builds Android apps with the JDK, Android SDK command-line tools and an emulator or device. The bundled scripts are bash and need adb, aapt2 and apksigner on PATH. Android CLI's emulator command does not work on Windows; AVDs are created manually there.
@@ -128,4 +128,5 @@ Prose instructions get skipped on turn forty. These do not — run them instead 
 | `${CLAUDE_SKILL_DIR}/scripts/verify-install.sh` | Did the APK install, launch, reach the foreground, and survive without crashing? **Wipes the app's data first** — pass `--keep-data` when that matters (`lifecycle.md` Phase 3) |
 | `${CLAUDE_SKILL_DIR}/scripts/verify-artifact.sh` | Does the release APK carry a v2+ signature, and the ABIs and targetSdk you expected? The signature check is unconditional; ABI and targetSdk are only *asserted* when you pass `--expect-abi` / `--expect-target`, and only reported otherwise. It reads APKs, not `.aab` bundles |
 | `node ${CLAUDE_SKILL_DIR}/scripts/qrun.js -- <command>` | What failed, in a few lines, without the rest of the log entering context? Runs any command, prints a one-line result or only the failure blocks, saves the full log, and exits with the command's own code. Copy it into a project as `tools/qrun.js`; with the plugin installed, Gradle output is filtered automatically (`context-economy.md` §3) |
+| `${CLAUDE_SKILL_DIR}/scripts/start-emulator.ps1` | Windows: is this emulator booted **with its window on screen**? Use it for every visible emulator launch; a bare `emulator -avd` opens off the right edge of the desktop |
 | `${CLAUDE_SKILL_DIR}/scripts/fit-emulator-windows.ps1` | Are the emulator windows a person must use fully on screen and inside the usable area? Windows only; moves and resizes them, then prints where each ended up |
