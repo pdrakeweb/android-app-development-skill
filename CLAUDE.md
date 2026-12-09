@@ -23,7 +23,8 @@ different copies can carry the same version number.
 6. **Check that it was published:** `gh run list --workflow release.yml --limit 1`, then
    `gh release view vX.Y.Z`. The workflow refuses a tag that disagrees with `SKILL.md`.
 
-- **One version per merge.** Several PRs merged one after another each get their own.
+- **One version per merge.** When the owner asks for several PRs to be merged together, they share one
+  version, tagged after the last.
 - **Never move or reuse a pushed tag.** Fix the problem and release the next version.
 - **When the owner asks for a merge, that includes its tag.** It doesn't include merging anything else.
 - **A tag doesn't update the copy on claude.ai.** Tell the owner that the new zip, attached to the
