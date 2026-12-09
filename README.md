@@ -37,6 +37,7 @@ wins.** Install this one *alongside* them, not instead of them.
 | `references/testing-and-bugs.md` | The adversarial audit prompt, scoped parallel fix agents, MASVS vocabulary, test plans, scripted journeys, screenshot testing, real-thing tests beside fakes, bug-report structure |
 | `references/permissions-storage-cloud.md` | Runtime permissions, local storage, schema/migration discipline, sync, downloads, cloud and LLM hardening, hybrid inference |
 | `references/subagent-delegation.md` | Surface selection, research delegation, scoped fix agents, an invariant-anchored review brief, parallel-session integration |
+| `references/parallel-development.md` | An option, not the default: parallel worktree sessions feeding a release coordinator through a `ready/*` queue, change-aware checks, a watcher, Remote Control from a phone, and the traps |
 | `references/context-economy.md` | Cutting token use without losing information: `CLAUDE.md` as an index, deny rules for build output, filtering Gradle output to failures and a summary, retrofitting an existing repository |
 | `scripts/` | Deterministic checks — preflight, install verification, artifact inspection — and `qrun.js`, a wrapper that prints only what failed |
 | `hooks/` | PostToolUse hooks (never blocking): advisory guardrails, and a filter that cuts Gradle output to failures and a summary |
@@ -158,6 +159,7 @@ a `scripts/` directory of its own.
 | `skills/android-app-development/scripts/preflight.sh [dir]` | Does this machine's toolchain match the pins, and what does the project actually declare? |
 | `skills/android-app-development/scripts/verify-install.sh <apk> <pkg>` | Did it install, launch, reach the foreground, and survive without crashing? |
 | `skills/android-app-development/scripts/verify-artifact.sh <apk> [--release]` | Right ABIs, `targetSdk`, v2+ signature, and not accidentally debuggable? |
+| `skills/android-app-development/scripts/start-emulator.ps1` | Windows: start an emulator with its window on screen; fails if it is not |
 | `skills/android-app-development/scripts/fit-emulator-windows.ps1` | Windows: are the emulator windows a person must use on screen and inside the usable area? |
 
 ## A note on the examples
