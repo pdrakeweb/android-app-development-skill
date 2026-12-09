@@ -60,6 +60,7 @@ than they can keep track of.
 | One branch at a time: release, revert, reapply, conflict rejection, automatic fix, upload | Real runs |
 | Telling workers their outcome | Real, but only just in use |
 | Batching | **One real run:** five branches in one release, with two merge conflicts resolved by the coordinator |
+| The board staying current while an integration runs | One real release |
 | Holding for a worker, splitting a failed batch, `asap`, `release-now`, the forecast | Tests and a rehearsal with a stand-in for Claude (§12). **Not yet proven in production** |
 
 ---
@@ -407,6 +408,8 @@ don't tell the owner what was done.
 
 - **The page loads that script again every 15 seconds** and redraws in place, keeping scroll position
   and opened details. Use a script tag: browsers block `fetch()` of local files.
+- **Build the data into the page as well,** and have the page say when it can't refresh. **Why:**
+  Claude's own viewer shows a single file and can't load a second, so the owner saw an empty board.
 - **Write to a temporary file and move it,** so the page never reads half of it. Escape `<` in the
   JSON, so no text in it can end the script.
 - **Include a "checked" time,** so the page can warn when the watcher has stopped. Otherwise a dead
