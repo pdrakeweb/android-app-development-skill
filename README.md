@@ -1,5 +1,11 @@
 # android-app-development — a Claude Code plugin
 
+> **This is the Android half of a pair.** The platform-neutral process — calibration, the interview
+> method, the phases and gates, parallel Feature Workers with one Release Coordinator, the audit
+> method, subagent patterns, context economy, release discipline — lives in
+> [`app-development`](https://github.com/pdrakeweb/app-development-skill), which this plugin requires.
+> Files here with the same names as that skill's are **overlays**: they hold only what is Android-specific.
+
 A guided workflow for building native Android apps with Claude Code: it turns "build me an Android
 app" into a structured interview, a spec, a plan you approve before any code is written, an
 agent-executable test suite, an adversarial audit, and a beta release.
@@ -24,23 +30,26 @@ wins.** Install this one *alongside* them, not instead of them.
 
 | File | Covers |
 |---|---|
-| `SKILL.md` | Entry point: the phase table, the version pins, the reference index, the house rules |
-| `references/user-calibration.md` | Establishing the user's experience level, then tuning vocabulary, explanation depth and how much to decide for them; plain-language glossary for every term the skill uses |
-| `references/intake-interview.md` | Ten broad-to-narrow questions asked before any code, dynamically generated follow-ups, and an optional persona interview |
-| `references/design-phase.md` | Design tokens, mockup generation and the converge-on-one loop, seed-colour theme generation, contrast as a unit test, and the three-seat council design review |
-| `references/lifecycle.md` | The nine phases (0 through 7, with a 1b), each with an artifact and an exit gate, and a path for building a library |
+| `SKILL.md` | Entry point: loading `app-development` first, the version pins, the reference index, Android's house rules |
 | `references/platform-currency.md` | Dated version pins, a process for choosing dependencies that work together, the AGP 9 break, API 36 behaviours that break working apps, Play deadlines, developer verification |
 | `references/target-sdk-gotchas.md` | What breaks when `targetSdk` goes up, API 31 through 37, plus manufacturer battery behaviour no target warns about |
 | `references/ecosystem.md` | Android CLI, the per-phase Google-skill routing table, Journeys, MCP device control, prior art |
 | `references/bootstrapping.md` | Starting a project, or extracting one from a monorepo; architecture defaults |
 | `references/windows-toolchain-and-emulators.md` | Toolchain install without Android Studio, and phone/tablet/Wear OS emulators |
-| `references/testing-and-bugs.md` | The adversarial audit prompt, scoped parallel fix agents, MASVS vocabulary, test plans, scripted journeys, screenshot testing, real-thing tests beside fakes, bug-report structure |
 | `references/permissions-storage-cloud.md` | Runtime permissions, local storage, schema/migration discipline, sync, downloads, cloud and LLM hardening, hybrid inference |
-| `references/subagent-delegation.md` | Surface selection, research delegation, scoped fix agents, an invariant-anchored review brief, parallel-session integration |
-| `references/parallel-development.md` | An option, not the default: parallel worktree sessions feeding a release coordinator through a `ready/*` queue, change-aware checks, a watcher, several changes per release, time estimates learned from past runs, outcome reports, a live board, Remote Control from a phone, and the traps |
-| `references/context-economy.md` | Cutting token use without losing information: `CLAUDE.md` as an index, deny rules for build output, filtering Gradle output to failures and a summary, retrofitting an existing repository |
-| `scripts/` | Deterministic checks — preflight, install verification, artifact inspection — and `qrun.js`, a wrapper that prints only what failed |
+| `references/intake-interview.md` | Overlay: form factors, how old a phone, device capabilities, who gets the APK, Android follow-ups |
+| `references/lifecycle.md` | Overlay: what each phase means on Android: the compatibility table, module purity, the install check, Journeys or ADB, the APK beta, a library path |
+| `references/user-calibration.md` | Overlay: the Android glossary in plain words, toolchain setup by audience level |
+| `references/design-phase.md` | Overlay: Material roles, theme generation, Compose and JVM design tooling |
+| `references/testing-and-bugs.md` | Overlay: ADB test plans, scripted journeys, screenshot testing, what the JVM can prove, MASVS, adaptive layout |
+| `references/releasing.md` | Overlay: `versionCode` and `versionName`, signing in CI, a tag-triggered APK build, repo hygiene for Gradle |
+| `references/parallel-development.md` | Overlay: what an Android release coordinator also owns: the emulator, Gradle, the signed build |
+| `references/context-economy.md` | Overlay: deny globs for Gradle intermediates, filtering Gradle output, `qrun` |
+| `scripts/` | Deterministic checks — preflight, install verification, artifact inspection, emulator start/stop/fit — and `qrun.js`, a wrapper that prints only what failed |
 | `hooks/` | PostToolUse hooks (never blocking): advisory guardrails, and a filter that cuts Gradle output to failures and a summary |
+
+The process itself — interview method, phases, audit, subagent patterns, the parallel pipeline, release
+discipline — is in `app-development`'s references, not repeated here.
 
 ## The process it runs
 
@@ -58,15 +67,22 @@ written.** Reordering a plan is cheap; reordering a codebase is not.
 **As a Claude Code plugin (recommended):**
 
 ```
+/plugin marketplace add pdrakeweb/app-development-skill
 /plugin marketplace add pdrakeweb/android-app-development-skill
 /plugin install android-app-development@pdrakeweb-android
 ```
 
+The first line registers the marketplace that holds the required `app-development` plugin; installing
+this plugin then installs that one as its dependency. Claude Code needs a version that supports plugin
+dependencies.
+
 This is the path that gets you the `scripts/` and the guardrail hooks as well as the skill itself.
 
 **As a Claude Desktop / claude.ai skill:** download `android-app-development.zip` from the
-[latest release](../../releases/latest), then go to **Settings → Capabilities → Skills → Upload a
-skill**.
+[latest release](../../releases/latest), **and `app-development.zip` from the
+[`app-development` releases](https://github.com/pdrakeweb/app-development-skill/releases/latest)** — uploaded
+skills have no dependency mechanism, so both are needed — then go to **Settings → Capabilities →
+Skills → Upload a skill** for each.
 
 **From source:**
 
@@ -162,7 +178,6 @@ a `scripts/` directory of its own.
 | `skills/android-app-development/scripts/start-emulator.ps1` | Windows: start an emulator on a few cores at low priority, with an owner on record and its window on screen; fails if any of that is not so |
 | `skills/android-app-development/scripts/stop-emulator.ps1` | Windows: list emulators with their health and owner; stop yours and those left behind, never anyone else's |
 | `skills/android-app-development/scripts/fit-emulator-windows.ps1` | Windows: are the emulator windows a person must use on screen and inside the usable area? |
-| `skills/android-app-development/scripts/release-plan.ps1` | PowerShell 7 functions for a release queue: how long will this run take, go or hold, and which release will each branch be in? |
 
 ## A note on the examples
 
@@ -172,7 +187,7 @@ The examples cite three apps — `vitals-watch` (phone + Wear OS health alerts),
 private projects. The lessons and failure modes are real; the names and identifying details are not.
 
 Techniques for circumventing another vendor's licensing, DRM, or device pairing are deliberately
-excluded — see the closing section of `references/testing-and-bugs.md`.
+excluded — see the closing section of `app-development:testing-and-bugs.md` (§7).
 
 ## Releasing
 

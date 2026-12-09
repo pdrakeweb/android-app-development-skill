@@ -18,6 +18,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The general skill this one points into. Pinned to the release this skill
+      # was written against, so its pointers are checked against real files.
+      - name: Fetch the app-development skill
+        uses: actions/checkout@v4
+        with:
+          repository: pdrakeweb/app-development-skill
+          ref: v0.1.1
+          path: _app-development
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -27,6 +36,8 @@ jobs:
 
       # Never publish something that would not pass review.
       - name: Validate
+        env:
+          APP_DEVELOPMENT_SKILL_DIR: ${{ github.workspace }}/_app-development/skills/app-development
         run: bash tools/validate-repo.sh
 
       - name: Build
@@ -58,6 +69,9 @@ jobs:
         run: |
           set -euo pipefail
           notes=$(cat <<'NOTES'
+          Needs the `app-development` skill (the general process this one builds on).
+          A plugin install pulls it in; for claude.ai upload both zips.
+
           Install as a Claude Code plugin:
 
           ```

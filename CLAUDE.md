@@ -1,5 +1,23 @@
 # Working on this skill
 
+This skill is the Android half of a pair. The platform-neutral process (calibration, the interview method,
+the phases and gates, the audit method, subagent patterns, parallel Feature Workers with one Release
+Coordinator, context economy, release discipline) lives in
+[`app-development`](https://github.com/pdrakeweb/app-development-skill), which this plugin requires.
+
+- **Put a lesson where it is true.** If it would hold on iOS or the web, it is a change to
+  `app-development`, not here. A command, tool, version or number that only means something on Android
+  stays here.
+- **Files here with the same name as one there are overlays.** They hold only what is Android-specific
+  and keep the general file's `## N` numbers, so `§N` means the same topic in both.
+- **Pointers into the other skill are written `app-development:<file>.md` (and ` §N`).** The validator
+  checks them against the release pinned in `.github/workflows/validate.yml` and `release.yml`
+  (`ref: vX.Y.Z`). Run it locally with `APP_DEVELOPMENT_SKILL_DIR=<path>/skills/app-development`, or with a
+  sibling checkout at `../app-development-skill`. When `app-development` releases a version you need, move
+  that pin and the `dependencies` range in `.claude-plugin/plugin.json` and `marketplace.json` together.
+- **claude.ai uploads have no dependency mechanism**, so a release note here must say that
+  `app-development.zip` has to be uploaded too.
+
 ## Tag a new version for every merge
 
 **Every time a PR or branch is merged into `main`, or the skill's abilities change significantly in any
