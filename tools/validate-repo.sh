@@ -103,18 +103,29 @@ if need node; then
   fi
 fi
 
-# ---- release plan ------------------------------------------------------------
-head_ "Release plan"
-# The release queue's arithmetic: pure functions, so they run wherever PowerShell 7 is.
-if command -v pwsh >/dev/null 2>&1; then
-  if out="$(pwsh -NoProfile -File tools/test-release-plan.ps1)"; then
-    ok "release plan ($(printf '%s\n' "$out" | grep -c '^ok') checks)"
-  else
-    bad "release plan:"; printf '%s\n' "$out" | grep -v '^ok' | sed 's/^/        /'
-  fi
-else
-  printf '      pwsh not installed — skipping the release plan test\n'
-fi
+# ---- companion skill ---------------------------------------------------------
+head_ "Companion skill"
+# This skill is the Android half of a pair; the general process lives in
+# app-development. A plugin that drops the dependency installs, loads, and then
+# points at references nobody installed.
+python3 - <<'PY2'
+import json, pathlib, sys
+fail = []
+pj = json.loads(pathlib.Path(".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+mk = json.loads(pathlib.Path(".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+deps = pj.get("dependencies") or []
+dep = next((d for d in deps if isinstance(d, dict) and d.get("name") == "app-development"), None)
+if not dep: fail.append("plugin.json does not declare the app-development dependency")
+elif not dep.get("marketplace"): fail.append("the app-development dependency names no marketplace")
+if dep and dep.get("marketplace") not in (mk.get("allowCrossMarketplaceDependenciesOn") or []):
+    fail.append("marketplace.json does not allow cross-marketplace dependencies on " + str(dep.get("marketplace")))
+skill = pathlib.Path("skills/android-app-development/SKILL.md").read_text(encoding="utf-8")
+if "invoke the `app-development` skill" not in skill:
+    fail.append("SKILL.md no longer tells the session to load app-development first")
+for f in fail: print(f"FAILED {f}")
+sys.exit(1 if fail else 0)
+PY2
+[ $? -eq 0 ] && ok "app-development is declared as a dependency, allowed, and loaded first" || bad "companion skill"
 
 # ---- JSON --------------------------------------------------------------------
 head_ "JSON"
@@ -180,6 +191,18 @@ import pathlib, re, sys
 skill = pathlib.Path(sys.argv[1])
 docs = list(skill.rglob("*.md")) + [pathlib.Path("README.md")]
 fail = []
+read = lambda f: f.read_text(encoding="utf-8")
+
+# A pointer into the general skill is written `app-development:<file>.md` (with
+# an optional "§N"). It is not a local pointer: check it against that skill's own
+# files, found through $APP_DEVELOPMENT_SKILL_DIR or a sibling checkout, and
+# say plainly when it could not be checked. CI fetches the pinned release.
+FOREIGN = r"(?<![a-z0-9-]:)"
+import os
+gen = None
+for cand in (os.environ.get("APP_DEVELOPMENT_SKILL_DIR"), "../app-development-skill/skills/app-development"):
+    if cand and (pathlib.Path(cand) / "SKILL.md").exists():
+        gen = pathlib.Path(cand); break
 
 # Every referenced reference file must exist — a dead pointer is worse than no
 # pointer, because the agent follows it and finds nothing.
@@ -199,7 +222,7 @@ for f in (skill / "references").glob("*.md"):
 for f in docs:
     text = f.read_text()
     for name, have in sections.items():
-        for n in re.findall(re.escape(name) + r"`?\s*§(\d+)", text):
+        for n in re.findall(FOREIGN + re.escape(name) + r"`?\s*§(\d+)", text):
             if n not in have:
                 fail.append(f"{f}: {name} §{n} does not exist (has {sorted(have, key=int) or 'none'})")
 
@@ -224,9 +247,26 @@ for f in docs:
         if not (skill / "scripts" / s).exists():
             fail.append(f"{f}: promises scripts/{s}, which does not exist")
 
+# Pointers into the general skill: the file must exist there and so must the section.
+cross = 0
+if gen is None:
+    print("note: app-development not found (set APP_DEVELOPMENT_SKILL_DIR); its pointers were not checked")
+else:
+    gsec = {}
+    for f in (gen / "references").glob("*.md"):
+        gsec[f.name] = set(re.findall(r"^## (\d+)(?=[.\s·])", read(f), re.M))
+    for f in docs:
+        for m in re.finditer(r"app-development:([a-z0-9-]+\.md)`?(?:\s*§(\d+))?", read(f)):
+            cross += 1
+            name, n = m.group(1), m.group(2)
+            if name not in gsec:
+                fail.append(f"{f}: app-development:{name} does not exist"); continue
+            if n and n not in gsec[name]:
+                fail.append(f"{f}: app-development:{name} §{n} does not exist (has {sorted(gsec[name], key=int) or 'none'})")
+
 for x in fail: print(f"FAILED {x}")
 print(f"checked {len(docs)} docs, {len(refs)} reference links, "
-      f"{sum(len(v) for v in sections.values())} sections")
+      f"{sum(len(v) for v in sections.values())} sections, {cross} pointers into app-development")
 sys.exit(1 if fail else 0)
 PY
 [ $? -eq 0 ] && ok "cross-references, fences and script promises all resolve" || bad "docs integrity"

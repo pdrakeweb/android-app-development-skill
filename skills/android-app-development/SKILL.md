@@ -1,7 +1,7 @@
 ---
 name: android-app-development
 version: 0.12.0
-description: Guides building native Android apps (Kotlin, Jetpack Compose, Hilt) end to end — a structured intake interview, a spec, a plan approved before any code, an adversarial audit, an agent-executable test suite, and a beta release. Use when starting a new Android app, resuming or reviewing an existing one, setting up an Android toolchain or phone/tablet/Wear OS emulator, auditing before release, writing agent-executable test scenarios, triaging a bug report from real hardware, or specifying permissions, storage, or cloud sync. Do NOT use for iOS, Flutter, React Native or other cross-platform frameworks, for general Kotlin or JVM questions unrelated to an Android app, or for a one-off Android API question that needs an answer rather than a project.
+description: Android specifics for building native Android apps (Kotlin, Jetpack Compose, Hilt) end to end, on top of the app-development process skill — an intake interview with Android's questions, a spec, a plan approved before any code, an adversarial audit, an agent-executable test suite, and a beta release. Requires the app-development skill, which it loads first. Use when starting a new Android app, resuming or reviewing an existing one, setting up an Android toolchain or phone/tablet/Wear OS emulator, auditing before release, writing agent-executable test scenarios, triaging a bug report from real hardware, or specifying permissions, storage, or cloud sync. Do NOT use for iOS, Flutter, React Native or other cross-platform frameworks, for general Kotlin or JVM questions unrelated to an Android app, or for a one-off Android API question that needs an answer rather than a project.
 license: Apache-2.0
 compatibility: Builds Android apps with the JDK, Android SDK command-line tools and an emulator or device. The bundled scripts are bash and need adb, aapt2 and apksigner on PATH. Android CLI's emulator command does not work on Windows; AVDs are created manually there.
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/preflight.sh *), Bash(${CLAUDE_SKILL_DIR}/scripts/verify-install.sh *), Bash(${CLAUDE_SKILL_DIR}/scripts/verify-artifact.sh *)
@@ -9,45 +9,45 @@ allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/preflight.sh *), Bash(${CLAUDE_S
 
 # Android App Development (Claude Code)
 
-This skill encodes the workflow that has actually shipped working Android apps — not generic Android advice. It is opinionated: every pattern here comes from a session that produced a working APK, a merged fix, or a documented finding.
+This skill is the **Android half** of a pair. The process (who you are talking to, the interview, the
+phases and their gates, parallel Feature Workers with one Release Coordinator, the audit method, release
+discipline) lives in the **`app-development`** skill. This one adds what is true only on Android: the
+version pins and breaking changes, the toolchain and emulators, permissions and storage, Play and signing,
+the Android test formats, and the scripts and hooks that make those checks deterministic.
 
-It is a **process spine**, and it is deliberately not an Android API reference. Google ships official, maintained agent skills for the API-level ground truth that goes stale in ninety days — install those and defer to them (`references/ecosystem.md`). When one of them disagrees with something written here, it wins.
+It is deliberately **not an Android API reference.** Google ships official, maintained agent skills for
+the API-level ground truth that goes stale in ninety days — install those and defer to them
+(`references/ecosystem.md`). When one of them disagrees with something written here, it wins.
 
-### The reference apps
+## Required companion: load `app-development` first
 
-The examples throughout are drawn from real shipped projects, generalized and renamed. Three recur often enough to be worth knowing by name:
+**Before doing anything else in an Android project, invoke the `app-development` skill** (the Skill tool,
+by name). It loads the process spine and reports its base directory; its `references/` are read from
+there. Every pointer written `app-development:<file>.md` in this skill means that skill's
+`references/<file>.md`. If the skill is not available, **stop and tell the person it is required**:
 
-| Name | What it is | Why it's cited |
-|---|---|---|
-| **`vitals-watch`** | Phone + Wear OS health-alert app. All data on device, no account, no telemetry. | Safety-critical invariants, runtime permissions on a watch, release-vs-debug builds, silent-failure discipline |
-| **`field-assistant`** | Offline-capable tablet assistant routing between an on-device model and a cloud API. | The audit/fix loop at scale, LLM hardening, a named safety rule enforced by tests, multi-session integration |
-| **`panel-remote`** | Phone/tablet remote control for networked equipment over a LAN. | Emulator networking limits, ARM-target verification, the rig model, resilience/fault-injection testing |
+```
+/plugin marketplace add pdrakeweb/app-development-skill
+/plugin install app-development@pdrakeweb-app
+```
 
-Where a lesson came from somewhere else, it's described rather than named.
+On claude.ai or Claude Desktop, upload `app-development.zip` from its
+[releases](https://github.com/pdrakeweb/app-development-skill/releases/latest) as well. (A plugin install
+of this skill pulls it in on its own.) This skill's `references/` files with the same names as the
+general skill's are **overlays**: read the general file first, then the overlay for what changes on
+Android.
 
-## Start here: someone asked for an app
+## Start here: someone asked for an Android app
 
-**When the request is "build me an Android app" — or anything that amounts to starting a new app — do not scaffold, do not choose dependencies, and do not write code. Run the intake interview first** (`references/intake-interview.md`), then follow the phases in `references/lifecycle.md`.
+**When the request is "build me an Android app" — or anything that amounts to starting a new app — do not
+scaffold, do not choose dependencies, and do not write code.** Run the intake interview
+(`app-development:intake-interview.md`, with this skill's Android questions in `references/intake-interview.md`),
+then follow the phases in `app-development:lifecycle.md` with `references/lifecycle.md` for what each phase
+means on Android. The phase table, with each phase's artifact and exit gate, is in the `app-development`
+skill's `SKILL.md`; none of it is repeated here.
 
-**Building a library** whose repository already holds its design? Skip the interview: `references/lifecycle.md` has a library path.
-
-The interview opens with a calibration question asked on its own, then works through up to ten broad-to-narrow questions in batches of 2–4 — fewer at novice levels — plus two closing questions asked every time and follow-ups generated from the answers. It exists because every question in it traces back to something that was built wrong, audited as a defect when it was actually a deliberate decision, or discovered halfway through implementation when it should have been decided in the first ten minutes.
-
-The phases, each with an artifact and an exit gate:
-
-| Phase | Artifact | Gate |
-|---|---|---|
-| 0 · Interview | audience level (Q0) + answered question set | answers played back and confirmed |
-| 1 · Spec | `docs/APP_SPEC.md` (+ ADRs, `CLAUDE.md`) | user has read and confirmed it |
-| 1b · Design | `docs/DESIGN_TOKENS.md`, mockups, a named design of record | user has seen and confirmed the design |
-| 2 · Plan | `docs/IMPLEMENTATION_PLAN.md` | **user approves before any code** |
-| 3 · Implement | working code + updated docs | `verify-install.sh` exits 0, and a scenario covers the new path |
-| 4 · Test scenarios | `tests/README.md` (the shared harness, written first) + `*.journey.xml` and/or `tests/NN-*.md` | every scenario run, **zero FAILs**, every BLOCKED naming its rig gap |
-| 5 · Audit & fix | `audit/AUDIT_REPORT.md`, every finding marked Fixed / Accepted | no unresolved Critical/High, or each accepted in writing with a reason |
-| 6 · Beta release | signed release build, published | essential scenarios run on real hardware — or BLOCKED, recorded as such |
-| 7 · Handoff | `CLAUDE.md`, `EMULATOR.md`, `DEBUGGING.md`, revisions log | a zero-context subagent builds and tests it with nothing left to guess |
-
-Phases 3–5 loop; `lifecycle.md` states the exit condition and when to stop looping and escalate. For one person driving several independent features on an always-on build machine, Phase 3 can run as parallel worktree sessions feeding a release coordinator (`references/parallel-development.md`); most apps should not. Phases 0–2 (including 1b) happen once; re-opening one later is a deliberate act that gets written down, not a drift.
+**Building a library** whose repository already holds its design? Skip the interview: the library path is
+in `app-development:lifecycle.md`, with its Android rows in `references/lifecycle.md`.
 
 ## Before you scaffold: the version pins
 
@@ -79,45 +79,41 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 
 ## When to use which reference
 
+**This skill's references** (Android only, or an overlay on a general file):
+
 | Situation | Reference |
 |---|---|
-| **Any conversation with a human at all** — how much to explain, which words to use, how much to decide for them | `references/user-calibration.md` |
-| Someone asked for a new app, or a rough idea needs turning into a spec | `references/intake-interview.md` |
-| Mocking up screens, choosing a palette, generating a theme, or reviewing how the built app looks | `references/design-phase.md` |
-| Running the end-to-end process; what artifact each phase produces and what "done" means; building a library | `references/lifecycle.md` |
+| Android's additions to the intake interview: form factors, how old a phone, device capabilities, who gets the APK | `references/intake-interview.md` |
+| What each lifecycle phase means on Android: the compatibility table, module purity, install check, scenario format, APK beta | `references/lifecycle.md` |
 | Pinning versions, choosing dependencies that work together, checking a Play deadline, or diagnosing an AGP 9 / API 36 breakage | `references/platform-currency.md` |
 | Raising `targetSdk`, or an app that "worked yesterday" broke after a target bump or an Android update | `references/target-sdk-gotchas.md` |
 | Choosing a Google skill to defer to, using Android CLI, or picking a test/device-control tool | `references/ecosystem.md` |
 | Starting a new app, or splitting a sub-project out of a monorepo | `references/bootstrapping.md` |
 | Setting up a machine, or creating/booting phone, tablet, or Wear OS emulators | `references/windows-toolchain-and-emulators.md` |
-| Auditing an app before release, fixing audit findings, processing a real-hardware bug report, writing a test plan, or deciding whether to believe a tool that reported success | `references/testing-and-bugs.md` |
-| Setting up versioning, a tag-triggered release build, signing in CI, or publishing outside Play | `references/releasing.md` |
+| Android glossary in plain words, and toolchain setup by audience level | `references/user-calibration.md` |
+| Material roles, theme generation, Compose and JVM design tooling | `references/design-phase.md` |
+| adb test plans, scripted journeys, screenshot testing, what the JVM can prove, MASVS | `references/testing-and-bugs.md` |
+| Signing, a tag-triggered APK build, publishing outside Play | `references/releasing.md` |
 | Specifying permissions, local storage, downloads, or cloud backup/sync; sending user data to a user-configured server; on-device AI | `references/permissions-storage-cloud.md` |
-| Delegating a large review or a research question to a subagent, or fanning out fixes across multiple files safely | `references/subagent-delegation.md` |
-| Parallel sessions, several features at once, a release coordinator, an integration queue, or starting sessions with Remote Control from my phone — an option, not the default | `references/parallel-development.md` |
-| Writing or trimming `CLAUDE.md`, sessions that read too much before starting, build output flooding context, or cutting token use in an existing repository | `references/context-economy.md` |
+| What the coordinator owns on an Android build machine: the emulator, Gradle, the signed build | `references/parallel-development.md` |
+| Gradle output filtering, `qrun`, build-intermediate deny globs | `references/context-economy.md` |
+
+**The general skill's references** (read through `app-development`; the process is the same on every platform):
+`user-calibration.md`, `intake-interview.md`, `design-phase.md`, `lifecycle.md`, `testing-and-bugs.md`,
+`releasing.md`, `subagent-delegation.md`, `parallel-development.md`, `context-economy.md`.
 
 ## House rules worth stating explicitly
 
-House rules that apply to every project:
+The general house rules (named invariants, no silent no-ops, fail closed, an exit code is a claim, context is
+a budget, calibrate to the person, explain-propose-act) are in `app-development`'s `SKILL.md` and apply
+here unchanged. The ones below are Android's:
 
 - **Personal, non-distributed APKs bake in live credentials on purpose.** This is a documented exception, not an oversight an audit should keep re-flagging — but confirm this framing explicitly with whoever's asking before assuming it, since it does NOT apply to anything that will be distributed, shared, or published (see `permissions-storage-cloud.md` for the boundary and what still needs protecting even in a personal build). Distribution also raises a **developer-verification** question — `platform-currency.md` §6.
-- **A safety- or correctness-critical invariant, once established, gets checked by name in every subsequent audit prompt.** (Example from `field-assistant`: "emergency content renders verbatim, never through the LLM" appears in nearly every audit and fix-agent prompt for that app, worded identically each time.) If your app has an analogous non-negotiable rule, name it explicitly and repeat it verbatim across prompts rather than trusting it to be inferred.
-- **A button, action, or field that does nothing with no explanation is treated as the worst failure mode**, worse than an error message. Every "why didn't this work" bug report in the corpus traces back to a silent no-op somewhere. Default to failing loudly.
-- **A fix the app names is a control the app has.** An error that says "sign in again" or "set this device up again" with nothing to press is the same dead control, one level up, and reviews miss it because nothing is wrong, only absent. Before calling a milestone done, list what was designed and not built (`testing-and-bugs.md` §1).
 - **A denied permission degrades a feature; it never produces a dead control.** Classify every permission essential or enhancing — enhancing is the default and the burden of proof is on calling anything essential — request it from the feature that needs it rather than at startup, then make denial leave the workflow completing, say plainly what is missing, and offer an inline retry that still works after the prompt is permanently spent. It is the readiest way an app grows one: the control is right there, it looks live, and the permission behind it is gone (`permissions-storage-cloud.md`).
-- **Fail closed, and never weaken a guard to make something compile.** Every guard in the corpus exists because the alternative failed *open* and silently. When a value can't be computed, say so — never return the safe-looking one.
-- **A value computed from nothing is never displayed as a finding.** Empty states say they're empty. An empty first install is the cheapest possible test of this, and it has caught fabricated numbers twice.
-- **Every implementation pass ends with a real build and a real test**, not "should work now." "After running all the fixes launch the APK in the emulator... and perform a full functionality test of every feature" is a recurring, explicit instruction — say it every time rather than assuming it's implied. `${CLAUDE_SKILL_DIR}/scripts/verify-install.sh` makes the check deterministic instead of a claim.
 - **Emulators stay out of people's way, and never outlive the work.** Automated tests can wait; people using the machine shouldn't. On Windows start every one with `start-emulator.ps1` (few cores, low priority, both checked), stop it in a `finally`, and run `stop-emulator.ps1 -Mine` before you finish or the session is archived. Never stop one you didn't start without asking (`windows-toolchain-and-emulators.md` §4 and §8).
-- **When a fix needs a judgement rather than a correction, stop and ask.** Several numbers in these codebases look like implementation details and are actually domain judgements; guessing produces a plausible-looking app that is wrong in a way nobody notices for months.
-- **An exit code is a claim; an artifact is evidence.** Tools in this toolchain report success while doing nothing — the SDK CLI returns 9 on success and 0 after installing nothing, a build piped through `tail` reports tail's status, a nested comment deletes every Gradle task below it. After any step meant to *produce* something, assert on the thing: the package directory, the APK, the registered task, the `failures=` count (`testing-and-bugs.md` §6). And **a guard you have never seen fail is not yet a guard** — plant a violation, confirm a non-zero exit naming the file and line, then remove it.
-- **Every silent failure that gets fixed gets a regression test.** A silent failure that regresses is invisible again.
-- **Context is a budget every session and subagent pays again.** `CLAUDE.md` is an index with at most two mandatory documents, never a read-everything list; build output reaches the model as failures and a summary, with the full log one grep away; build intermediates are denied to the file tools. Set all three up when `CLAUDE.md` is first written, and never economise on the invariants, the safety document, or verification (`context-economy.md`).
-- **Match the register to the person, and establish it before anything else.** Ask the audience-level question first (`user-calibration.md`), then tune every question, explanation and error message to the answer. At novice levels *ask fewer questions and decide more*, stating plainly what you picked — asking someone to choose a navigation library when they cannot evaluate the options is abdication, not consultation. Re-calibrate on what they actually send, not on how they described themselves: agreement carrying no content after a message that introduced two or more new terms is the signal to re-state and check, not to move on.
-- **Build a working model of the person, then research harder the less they can check you.** The level from Q0 is scaffolding; keep refining it from what they say, skip, and repeat, and never show them the label. At novice levels explain ELI5 — no assumed background, which is not talking down — and for anything expensive to reverse, convene the **`council`** skill if installed rather than picking unilaterally, reporting decision / reason / honest cost / confidence / what would flip it. The inversion is deliberate: an expert can overrule a lazy recommendation, a novice will live with it for the life of the app.
-- **Explain, propose, act — never hand someone a download page.** Anything a package manager can install, install: say what it buys them, name the tool, warn that a permission prompt is coming, then run it and verify. `winget install Git.Git` beats "go download Git", and the only genuinely human steps left are approving prompts, elevation, a reboot, physical hardware, and anything spending their money or identity. The explanation compresses with the audience level; the warning that a prompt is coming never drops, and neither does stating what a destructive action costs (`user-calibration.md` §12).
-- **A finding cites the page it came from.** An audit finding with a link to an official doc survives disagreement; one without gets argued about, or silently reverted by the next well-meaning agent.
+- **Every implementation pass ends with a real build and a real run on an emulator**, not "should work now." `${CLAUDE_SKILL_DIR}/scripts/verify-install.sh` makes the check deterministic instead of a claim (`references/lifecycle.md`, Phase 3).
+- **Exit codes on this toolchain lie in specific ways.** The SDK CLI returns 9 on success and 0 after installing nothing, a build piped through `tail` reports tail's status, a nested comment deletes every Gradle task below it. Assert on the artifact — the package directory, the APK, the registered task, the `failures=` count (`app-development:testing-and-bugs.md` §6, with Android's cases in `references/testing-and-bugs.md`).
+- **Explain, propose, act, on Windows:** `winget install Git.Git` beats "go download Git" (`app-development:user-calibration.md` §12, `references/windows-toolchain-and-emulators.md`).
 
 ## Deterministic checks
 
