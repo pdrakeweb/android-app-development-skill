@@ -47,7 +47,7 @@ The phases, each with an artifact and an exit gate:
 | 6 · Beta release | signed release build, published | essential scenarios run on real hardware — or BLOCKED, recorded as such |
 | 7 · Handoff | `CLAUDE.md`, `EMULATOR.md`, `DEBUGGING.md`, revisions log | a zero-context subagent builds and tests it with nothing left to guess |
 
-Phases 3–5 loop; `lifecycle.md` states the exit condition and when to stop looping and escalate. Phases 0–2 (including 1b) happen once; re-opening one later is a deliberate act that gets written down, not a drift.
+Phases 3–5 loop; `lifecycle.md` states the exit condition and when to stop looping and escalate. For one person driving several independent features on an always-on build machine, Phase 3 can run as parallel worktree sessions feeding a release coordinator (`references/parallel-development.md`); most apps should not. Phases 0–2 (including 1b) happen once; re-opening one later is a deliberate act that gets written down, not a drift.
 
 ## Before you scaffold: the version pins
 
@@ -94,6 +94,7 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 | Setting up versioning, a tag-triggered release build, signing in CI, or publishing outside Play | `references/releasing.md` |
 | Specifying permissions, local storage, downloads, or cloud backup/sync; sending user data to a user-configured server; on-device AI | `references/permissions-storage-cloud.md` |
 | Delegating a large review or a research question to a subagent, or fanning out fixes across multiple files safely | `references/subagent-delegation.md` |
+| Parallel sessions, several features at once, a release coordinator, an integration queue, or starting sessions with Remote Control from my phone — an option, not the default | `references/parallel-development.md` |
 | Writing or trimming `CLAUDE.md`, sessions that read too much before starting, build output flooding context, or cutting token use in an existing repository | `references/context-economy.md` |
 
 ## House rules worth stating explicitly
