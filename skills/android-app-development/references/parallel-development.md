@@ -102,6 +102,8 @@ The central checks, in their Android form (the general table has the generic row
 - Keep the CI emulator headless (`-no-window`), on its own port, and off the cores reserved for
   people and streams. Shut it down after each run. `start-emulator.ps1` and `stop-emulator.ps1` do this
   (`windows-toolchain-and-emulators.md` §4 and §8); pass `-OwnerPid` from a script outside Claude Code.
+- **Each clean shutdown can make the other headless emulators use a full core each** while idle. The check and the
+  one-line fix are in `windows-toolchain-and-emulators.md` §8.
 - **Experiments must not compete with the pipeline.** While emulator CPU tests ran on the pipeline
   emulator's cores, one release's emulator took almost 6 minutes to get going instead of about 1, and
   the next run's never booted in time. Run side experiments one emulator at a time, at the lowest

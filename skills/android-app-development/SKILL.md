@@ -89,7 +89,7 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 | Raising `targetSdk`, or an app that "worked yesterday" broke after a target bump or an Android update | `references/target-sdk-gotchas.md` |
 | Choosing a Google skill to defer to, using Android CLI, or picking a test/device-control tool | `references/ecosystem.md` |
 | Starting a new app, or splitting a sub-project out of a monorepo | `references/bootstrapping.md` |
-| Setting up a machine, or creating/booting phone, tablet, or Wear OS emulators | `references/windows-toolchain-and-emulators.md` |
+| Setting up a machine, or creating/booting phone, tablet, or Wear OS emulators; an idle emulator that uses a full CPU core | `references/windows-toolchain-and-emulators.md` |
 | Android glossary in plain words, and toolchain setup by audience level | `references/user-calibration.md` |
 | Material roles, theme generation, Compose and JVM design tooling | `references/design-phase.md` |
 | adb test plans, scripted journeys, screenshot testing, what the JVM can prove, MASVS | `references/testing-and-bugs.md` |
