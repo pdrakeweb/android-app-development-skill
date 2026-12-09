@@ -41,6 +41,7 @@ wins.** Install this one *alongside* them, not instead of them.
 | `references/lifecycle.md` | Overlay: what each phase means on Android: the compatibility table, module purity, the install check, Journeys or ADB, the APK beta, a library path |
 | `references/user-calibration.md` | Overlay: the Android glossary in plain words, toolchain setup by audience level |
 | `references/design-phase.md` | Overlay: Material roles, theme generation, Compose and JVM design tooling |
+| `references/product-ux.md` | Overlay: navigation, snackbars, work that outlives the screen, app lock, screenshots and clipboard, upgrade checks, the Android lines of the self-review |
 | `references/testing-and-bugs.md` | Overlay: ADB test plans, scripted journeys, screenshot testing, what the JVM can prove, MASVS, adaptive layout |
 | `references/releasing.md` | Overlay: `versionCode` and `versionName`, signing in CI, a tag-triggered APK build, repo hygiene for Gradle |
 | `references/parallel-development.md` | Overlay: what an Android release coordinator also owns: the emulator, Gradle, the signed build |
