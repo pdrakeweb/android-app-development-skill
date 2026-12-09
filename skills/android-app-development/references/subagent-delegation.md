@@ -150,6 +150,11 @@ What makes it work:
 - **Sessions on one machine share its emulators**: each starts its own on its own port and
   touches no other (`windows-toolchain-and-emulators.md` §4).
 
+**To run the integration pass as a queue instead of in batches,** see `parallel-development.md`:
+workers signal a branch ready, and a coordinator merges, tests and releases one at a time, reverting
+what fails. It is an option for many independent features on an always-on machine, not the default.
+A subagent there is never a worker and never queues anything, even inside a worktree.
+
 ## When to use which
 
 Research delegation: the question has a factual answer that exists somewhere (docs, source code, published research) and the main session doesn't need to see the search process, just the conclusion and the doc it produced.
