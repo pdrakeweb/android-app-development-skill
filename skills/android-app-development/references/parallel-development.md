@@ -58,10 +58,13 @@ than they can keep track of.
 | Part | Evidence |
 |---|---|
 | One branch at a time: release, revert, reapply, conflict rejection, automatic fix, upload | Real runs |
-| Telling workers their outcome | Real, but only just in use |
-| Batching | **One real run:** five branches in one release, with two merge conflicts resolved by the coordinator |
-| The board staying current while an integration runs | One real release |
-| Holding for a worker, splitting a failed batch, `asap`, `release-now`, the forecast | Tests and a rehearsal with a stand-in for Claude (§12). **Not yet proven in production** |
+| Telling workers their outcome | Real runs |
+| Batching, and holding for a worker | Three real batches of three to five branches. Two were held for work that then arrived and shared the release. The coordinator resolved their merge conflicts |
+| An infrastructure failure: undone, left queued, retried | One real run. The retry was released |
+| Queueing a tagged commit, then a fresh branch (§3) | **One real release,** with the worker's session open on its next branch |
+| Moving older release files aside (§8) | One real release |
+| Learned run estimates (§7) | Tests, and a replay of 17 recorded releases. **Only just live** |
+| Splitting a failed batch, `asap`, `release-now` | Tests and a rehearsal with a stand-in for Claude (§12). **Not yet proven in production** |
 
 ---
 
@@ -72,15 +75,16 @@ session reads before anything else ("Your role: check this first").
 
 | Where the session runs | Role | Owns |
 |---|---|---|
-| A worktree under `.claude/worktrees/` | **Feature Worker** | One feature branch. Fast tests, a rebase, a push, a signal, then stop until the outcome arrives |
+| A worktree under `.claude/worktrees/` | **Feature Worker** | One branch per change. Fast tests, a rebase, one queue command, then free for the next change |
 | The repository root | **Release Coordinator** | `main`, the version, tags and releases. Integrating is one slash command |
 | Started by another session (the Agent tool), anywhere | **Subagent** | Only the task it was given. Never a worker, even inside a worktree; never queues anything |
 
-**The queue is a set of refs.** A worker signals "ready" by pushing `ready/<branch>` pointing at the
-commit it tested. The watcher picks which go next, oldest first; the coordinator takes exactly those.
+**The queue is a set of tags.** A worker signals "ready" by tagging the commit it tested
+`ready/<branch>` on origin, through a script (§3). The watcher picks which go next, oldest first; the
+coordinator takes exactly those commits.
 
 ```text
-worker:      register -> build -> rebase on main -> JVM tests -> push branch -> push ready/<branch> -> stop
+worker:      register -> build -> rebase on main -> JVM tests -> queue this commit -> fresh branch, next change
 watcher:     poll ready/* -> preconditions -> go or hold -> lock -> claude -p "/integrate <branch>@<sha> ..."
 coordinator: merge all -> change-aware checks once -> one release   (or undo, report, dequeue)
 watcher:     tell each worker its outcome -> start a fixer if nobody owns a failure
@@ -106,12 +110,36 @@ These go in `CLAUDE.md`, in the role section. Workers read them from committed `
 - **When the feature is done and the tests pass:**
   1. Commit everything. Leave nothing uncommitted.
   2. `git fetch origin main`, `git rebase origin/main`, and run the tests again.
-  3. `git push -u origin HEAD`, then `git push --force origin HEAD:refs/heads/ready/<branch>`.
-  4. Tell the person the branch is queued. Stop: no further changes, commits or pushes until the
-     outcome arrives (§8).
+  3. `work.ps1 queue` (below). Never push a `ready/` ref by hand.
+  4. Tell the person the branch is queued. Commit nothing more to it.
+- **The next change doesn't wait for the last one,** but don't start one unasked. `main` doesn't have
+  the queued change yet: if the next one builds on it, wait for the outcome (§8), then rebase first.
 - **If `INTEGRATION_FAILURE.md` is on the branch,** the coordinator rejected it. Read it, fix the
   cause, `git rm` the report, and queue again. **Skip the rebase** if the report says the branch was
   reverted on `main`: the coordinator reapplies its earlier merge itself (§4).
+
+### Queue an exact commit, then move on
+
+**Why:** when the signal was a branch, a worker had to sit idle until its outcome arrived, or risk
+its next commits slipping into the release. A tag names one tested commit, so the session is free.
+
+`work.ps1 queue` does these in order:
+
+1. **Refuse** if there are uncommitted changes, an `INTEGRATION_FAILURE.md`, no commits that `main`
+   lacks, or a different commit of this branch already queued. Changing queued work takes an explicit
+   `-Replace`.
+2. **Record the branch, commit and worktree** in the shared pipeline folder. The worktree is about to
+   leave this branch, and the outcome has to find it (§8).
+3. **Push the branch, then the tag** `ready/<branch>` at that exact commit, with
+   `--force-with-lease`.
+4. **Switch the worktree to a fresh branch** from the latest `main`, under a name never used before.
+   A fixer's worktree (§6) is for one job and stays where it is.
+
+**To change something already queued:** switch back to its branch, commit, test, and queue with
+`-Replace`.
+
+**Moving to this from `ready/` branches:** accept both while older checkouts exist, and let the tag
+win. Workers follow the `CLAUDE.md` and scripts of the `main` they branched from.
 
 ---
 
@@ -135,7 +163,7 @@ batch be undone without a trace. (A branch that fails alone is the exception: st
 
 **For each branch, in order:**
 
-1. **Check its ref** still points at the SHA the watcher named. If not, the worker changed its mind:
+1. **Check its tag** still points at the SHA the watcher named. If not, the worker changed its mind:
    skip it. Merge that SHA, not the branch tip, which may have moved.
 2. **Reapply an earlier revert first.** If this pipeline reverted the branch before, revert that
    revert. Otherwise git treats the old merge as done, and only the new commits come back.
@@ -162,15 +190,18 @@ batch be undone without a trace. (A branch that fails alone is the exception: st
      reverted on main, the failing tests with their assertions and stack tops, the log tail, and how
      to queue again. Commit it from a temporary detached worktree, never the worker's own.
    - Dequeue it, as in step 8.
-7. **Infrastructure failed** (the emulator didn't boot, the SDK is missing): drop only this run's own
-   commits with `git reset --keep`, and leave the refs queued for a retry.
+7. **The machine failed** (the emulator didn't boot, the SDK is missing, the disk or network gave
+   out): that isn't the branch's fault. Drop only this run's own commits with `git reset --keep`,
+   leave the tags queued for a retry, and write no failure report.
 8. **On success:**
-   - **Push `main` first, then dequeue.** Delete each ref only if it still holds the commit you
-     handled, so work queued again meanwhile isn't lost:
-     `git push --force-with-lease=refs/heads/ready/<branch>:<sha> origin :refs/heads/ready/<branch>`
-   - **Remove merged worktrees through a helper script** that first checks no live session is open
-     there (§8 says how), and never forces. **Why:** one release removed the folder an open desktop
+   - **Push `main` first, then dequeue,** through a script. Delete each tag only if it still holds the
+     commit you handled, so work queued again meanwhile isn't lost:
+     `git push --force-with-lease=refs/tags/ready/<branch>:<sha> origin :refs/tags/ready/<branch>`
+   - **Remove merged worktrees through a helper script** that never forces, and first checks no live
+     session is open there (§8 says how). **Why:** one release removed the folder an open desktop
      session was working in.
+     - **If that session has moved to a fresh branch,** delete only the merged branch.
+     - **With no session there,** the worktree goes only if it is clean and has no commits `main` lacks.
    - **If nothing reaches the app** (docs, tooling, the pipeline itself), stop: no bump, no tag, no
      build.
    - Otherwise **bump the version once**, however many branches there are, with a script:
@@ -224,9 +255,12 @@ takes under a minute, and a release about ten.
 
 ## 6 · The watcher
 
-A script started at login that polls for `ready/*` refs, decides what goes next, and runs the
+A script started at login that polls for `ready/*` tags, decides what goes next, and runs the
 coordinator headless: `claude -p "/integrate <branch>@<sha> ..."`.
 
+- **Fetch the tags into a namespace of your own:**
+  `git fetch --prune --no-tags origin '+refs/tags/ready/*:refs/<app>/ready/*'`. Dequeued ones then
+  disappear, and none lands among the version tags. Pass `--match 'v*'` to `git describe` too.
 - **One watcher per machine** (a named mutex), **one integration at a time** (a lock file held with
   an exclusive OS lock, so it frees itself if the process dies).
 - **Check the coordinator's preconditions itself** before starting Claude. A run that would stop at
@@ -234,18 +268,18 @@ coordinator headless: `claude -p "/integrate <branch>@<sha> ..."`.
 - **Back off when a run changes nothing.** Plan again at once only if a branch left the queue or a
   batch was split; otherwise wait a poll.
 - **Cap attempts per ref and SHA** (two is enough). After that, log "blocked" once and **leave that
-  branch out** until its worker pushes a new commit. **Why:** the first version always took the
+  branch out** until its worker queues a new commit. **Why:** the first version always took the
   oldest branch, so a stuck one blocked everything behind it until a person looked.
 - **Run the integration in the background** and keep polling while it runs. Read the queue with
   `git ls-remote` then, so nothing touches refs the integration is using. **Why:** when the watcher
   blocked on a 17-minute run, five branches that finished during it were all recorded as arriving in
   the second it ended, so their measured times came out too long.
 - **Start a fixer when nobody owns a failure.** If a branch was reverted or rejected and no live
-  session works in its worktree, start a detached, windowless headless Feature Worker there, at most
-  twice per branch. Its prompt: read the report, fix, test and requeue; if it can't fix it with
-  confidence, write "Fixer notes" in the report and stop. **Why:** workers get archived once they
-  have queued, and a rejected branch then waits for nobody. If a live session is in that worktree,
-  message it instead (§8): two agents in one worktree collide.
+  session is in the worktree that queued it, start a detached, windowless headless Feature Worker
+  there, at most twice per branch. Its prompt: read the report, fix, test and requeue; if it can't
+  fix it with confidence, write "Fixer notes" in the report and stop. **Why:** workers get archived
+  once they have queued, and a rejected branch then waits for nobody. If a live session is in that
+  worktree, message it instead (§8): two agents in one worktree collide.
 - **Stop it only while no integration holds the lock.** The stop script takes the lock first, waiting
   for a running integration to finish, so it can't cut a merge short. **If it gives up waiting and
   leaves the watcher running, it leaves the scheduled task alone too** (§13).
@@ -269,19 +303,21 @@ work.ps1 start -Minutes 20 -Summary "Sort saved routes by distance" -Urgency nor
 work.ps1 update -Minutes 10      # 10 more minutes from now
 work.ps1 urgency -Urgency asap   # also works after queueing
 work.ps1 cancel
+work.ps1 queue                   # done: queue this commit (§3)
 work.ps1 release-now             # release everything queued, without waiting
 ```
 
-- It writes one JSON file per worktree in the shared, git-ignored pipeline folder, found from any
-  worktree through `git rev-parse --git-common-dir`. The watcher sees the `ready/` ref by itself, so
-  queueing needs no extra call.
+- It writes one JSON file **per branch**, not per worktree, in the shared, git-ignored pipeline
+  folder, found from any worktree through `git rev-parse --git-common-dir`. **Why:** a worktree now
+  has one change queued and the next in progress.
 - **Estimates are wall-clock minutes at Claude's speed, tests included.** **Why:** left alone, Claude
-  estimates like an engineering manager, in days. Even when told, the first six estimates added up to
-  150 minutes for work that took 83 at most. Three guards:
+  estimates like an engineering manager, in days. Even when told, the median of 19 pieces of work took
+  40% of its estimate. Three guards:
   - The script refuses anything over 240 minutes.
   - It prints recent estimated and actual minutes every time.
   - The watcher multiplies estimates by the median actual/estimated ratio of the last 10, from 3
-    samples on, kept within 0.5 to 3.
+    samples on, kept within 0.5 to 3. Replayed over those 19, that cut the average miss from 12.8
+    minutes to 4.7. A floor of 0.2 did no better than 0.5.
 - **Urgency comes from the owner's words, never the worker's opinion.** Put example phrases in
   `CLAUDE.md`: "I need this now" or "hotfix" is `asap`; "no rush" or "whenever" is `can-wait`;
   anything else is `normal`. **Why:** only the owner knows who is waiting for it.
@@ -290,6 +326,7 @@ work.ps1 release-now             # release everything queued, without waiting
 `status` and `statusUpdatedAt`.
 
 - One idle for over 3 minutes is waiting for the owner, and has no meaningful finish time.
+- Work whose worktree is now on another branch is set aside. Don't hold the queue for it.
 - A late one is expected after another quarter of its elapsed time, and given up on at twice its
   corrected estimate.
 
@@ -298,7 +335,12 @@ work.ps1 release-now             # release everything queued, without waiting
 A pure function with its own tests, run on every poll. **Why:** a model call every minute would cost
 tokens to give a less repeatable answer, and this one explains itself in a log line.
 
-With a typical cycle of **C** minutes, holding the queue **r** minutes for the next arrivals:
+**It ships with this skill:** `${CLAUDE_SKILL_DIR}/scripts/release-plan.ps1` has the decision, the
+estimates and the forecast (§10) as functions, for PowerShell 7. Copy it into the project and load it
+from the watcher.
+
+With **C** the minutes a release with one branch takes, holding the queue **r** minutes for the next
+arrivals:
 
 - **costs** r for each queued branch;
 - **saves** one whole cycle, C, plus C − r for each arrival that would otherwise sit through the cycle
@@ -318,28 +360,62 @@ can-wait 0.25. With C = 10, one arrival, and everything normal:
 - **Changes that don't reach the app never wait.** They have no release to share.
 - **A running integration is never interrupted,** even for `asap`.
 
-### The cycle time is measured
+### Run times are learned, and corrected during the run
 
-- After every run, append its full time (merge, tests, builds, upload, notices) to a CSV that
-  survives restarts, with its kind: release, merge or failed.
-- **C is the median of the last 7 releases.** Until there is data, assume 10 minutes. Log each change.
-  **Why a median:** one 17-minute run moved C only from 9.6 to 10.3.
-- **Failed and docs-only runs don't count.** **Why:** they took under 3 minutes against 8 to 17 for a
-  release, and would pull C down until holding never paid.
+**Record every run** in a CSV that survives restarts: when it finished, its full minutes (merge, tests,
+builds, upload, notices), its kind (release, merge or failed), how many branches, and when each step
+ended, in minutes from the start.
+
+- **Read step times from the log files' last-write times,** one log per step. The suite needs no
+  changes, and past runs can be filled in from their old logs.
+- **Only releases count.** **Why:** docs-only and early-failing runs took under 3 minutes against 8 to
+  17 for a release, and would pull C down until holding never paid.
+- **Give a run that something unusual disturbed its own kind,** so it stops counting. Don't delete it.
+
+**Before a run:** expected minutes = one branch + extra × (branches − 1).
+
+- **Extra** is the median, over recent batches, of (the batch − a typical single run) ÷ (branches − 1),
+  kept within 0.3 to 3.
+- **One branch** is the 60th percentile of the last 10 releases, after taking the extra off each. This
+  is C. **Why not the median:** runs go over by more than they come in under.
+- With no history, assume 10 minutes and 1.2.
+
+**During a run, each step that ends corrects it:** the new length is when that step ended, plus the
+median time left after it in the last 7 releases (3 at least).
+
+- **While a step is overdue, the end moves with it:** never earlier than now plus what is usually left
+  after that step. **Why:** a stuck emulator should show as a later finish, not as a countdown stuck
+  at zero.
+- **Leave out the newest log of a run in progress.** Its step may not have ended.
+
+**Replan on every poll.** "Expected in v1.4.2" is a forecast, not a promise.
+
+**Test a new formula on recorded runs before using it.** Predict each run from the runs before it
+only, and keep the formula if it wins. `Get-RunBacktest` in the shipped script does this. In the
+reference implementation, over 14 releases predicted that way (a small sample):
+
+| Prediction | Average miss, minutes |
+|---|---|
+| Median of the last 7 releases | 1.9 |
+| This formula, at the start | 1.5 |
+| After the unit tests | 1.3 |
+| After the builds | 1.1 |
+| After the emulator install | 1.0 |
 
 ---
 
 ## 8 · Reporting outcomes to workers and the owner
 
-**Why:** a worker stops once it has queued. Without a report, neither it nor the owner learns what
+**Why:** a worker moves on once it has queued. Without a report, neither it nor the owner learns what
 happened until someone reads the logs.
 
 **Finding the worker.** Claude Code's session registry, `~/.claude/sessions/<pid>.json`, records each
 session's `cwd`, `name`, `kind` and `status`. A session is live if its `cwd` is the worktree or inside
 it, and that process is running. It is Claude Code's own file, so check the fields after an update.
 
-- **Look up the worktree path before integrating.** A merged worktree with no session in it is
-  removed, and the path goes with it.
+- **Look up the worktree before integrating,** by its branch or else from what `work.ps1 queue`
+  recorded (§3). **Why:** the worker is usually on its next branch by then, and a merged worktree with
+  no session in it is removed.
 - **Send the message from a short headless run** limited to the messaging tools
   (`ListAgents,SendMessage`, plus `ToolSearch` if they load on demand), on a small model. Have it
   answer `SENT` or `FAILED <reason>`, and log anything but `SENT` as a failure.
@@ -349,8 +425,8 @@ the only authority. **It is a report to verify, not an order:**
 
 | Outcome | The worker |
 |---|---|
-| Released or merged | Checks with git (`git merge-base --is-ancestor <sha> origin/main`, and the tag), push-notifies the owner, says so in its session, and stops |
-| Reverted or rejected | Pulls `INTEGRATION_FAILURE.md`, fixes the cause, and queues again. If it can't with confidence, it push-notifies the owner that the branch needs them |
+| Released or merged | Checks with git (`git merge-base --is-ancestor <sha> origin/main`, and the tag), push-notifies the owner, says so in its session, and carries on with its next change, if it has one |
+| Reverted or rejected | Puts this before its next change: commits what it has, switches back to the rejected branch, pulls `INTEGRATION_FAILURE.md`, fixes the cause, and queues again. If it can't with confidence, it push-notifies the owner that the branch needs them |
 
 **Push notifications to the owner come from desktop sessions only.** **Why:** PushNotification from a
 headless run fails with "Remote Control is inactive".
@@ -368,6 +444,13 @@ headless run fails with "Remote Control is inactive".
 - **Check the APK's `versionName` and `versionCode` first** (`aapt2 dump badging`), and the uploaded
   size after. A mislabelled build can't be diagnosed later (`releasing.md` §1).
 - The watcher does this, not the coordinator, because of sign-ins (§9). Retry a failed upload hourly.
+- **Keep only the latest release and its files at the top of the folder.** Everything older, with its
+  notes and reports, goes in an "Older releases" subfolder. **Why:** whoever installs from a phone
+  should see one APK, the right one. Do this whenever Drive is how builds reach the phones.
+  - The same run moves them, and only after the upload is confirmed.
+  - It moves files that carry a lower version number in their name, and nothing else. **Never a
+    folder,** above all one holding signing keys.
+  - A late retry of an older version goes straight to the subfolder.
 
 ---
 
@@ -395,6 +478,9 @@ One HTML page that answers "what is happening?" at a glance: lanes for in progre
 needs a fix and done; the current plan ("Holding until about 10:52: sharing one release with X"); and
 a release log.
 
+**Three boxes at the top:** the latest release, the next one with its countdown, and how old the data
+is. **Why:** the same facts in one line of phrases were hard to pick out.
+
 **Every card leads with a short title,** with the branch name under it. **Why:** branch names alone
 don't tell the owner what was done.
 
@@ -408,8 +494,16 @@ don't tell the owner what was done.
 
 - **The page loads that script again every 15 seconds** and redraws in place, keeping scroll position
   and opened details. Use a script tag: browsers block `fetch()` of local files.
-- **Build the data into the page as well,** and have the page say when it can't refresh. **Why:**
-  Claude's own viewer shows a single file and can't load a second, so the owner saw an empty board.
+- **Build the data into the page as well.** **Why:** Claude's browser pane shows a local file as a
+  frozen copy that can't load a second one, so the owner saw an empty board.
+- **Serve it over HTTP too, for that pane.** An ordinary browser refreshes the file by itself.
+  - **Loopback only, under a random key in the path,** which keeps out other accounts and web pages.
+    Serve the board's own files and nothing else.
+  - **Bind to `127.0.0.1`, and check what is really listening.** .NET's `HttpListener` given a
+    `localhost` prefix listens on every interface. A `TcpListener` on the loopback address doesn't.
+  - **Don't let a connection that sends nothing block the rest.** Browsers open spare ones.
+  - **A copy that can't refresh says so,** shows clock times instead of countdowns, and links to the
+    live address.
 - **Write to a temporary file and move it,** so the page never reads half of it. Escape `<` in the
   JSON, so no text in it can end the script.
 - **Include a "checked" time,** so the page can warn when the watcher has stopped. Otherwise a dead
@@ -421,10 +515,19 @@ don't tell the owner what was done.
 version it is expected in, beside its state ("held to share a release", "waiting for this run",
 "up next").
 
-- **Replay the same wait decision forward** (§7), with the registered finish times and the typical
-  cycle. **Why:** a separate estimate would sooner or later disagree with what the watcher does.
+- **Countdowns and progress bars run in the page,** from start and end times in the data. Each refresh
+  corrects them, so they can jump; that is fine.
+- **Give the next release a bar before its tests start, too.** Fill it from when its first work began,
+  or from the last release if that is later, to its expected time. (Designed, but not yet live in the
+  reference implementation, which shows the bar only during the run.)
+- **Replay the same wait decision forward** (§7), with the registered finish times and the learned run
+  times. **Why:** a separate estimate would sooner or later disagree with what the watcher does.
 - Keep it a pure function with tests.
 - Work that is waiting on the owner gets no forecast.
+
+**Make names into links.** A branch opens its worktree in VS Code
+(`vscode://file/<path>?windowId=_blank`), or its GitHub page if it has no worktree. A commit hash opens
+the commit on GitHub.
 
 **A claude.ai artifact can show the same page elsewhere,** reading from a page database. **Its limit:
 the database asks for approval on every write, and nothing unattended may answer that.** Not a
@@ -460,7 +563,8 @@ claude remote-control --spawn worktree --no-create-session-in-dir --permission-m
 4. **`.worktreeinclude`** the git-ignored files a worker needs to build: `local.properties`, local
    secrets. Never personal data or build outputs.
 5. **Commit all of it to `main` and push.** Workers read `CLAUDE.md` from committed `main`.
-6. Write the version-bump script, the worktree-removal helper and the watcher (§6).
+6. Write the queue and dequeue scripts (§3, §4), the version bump, the worktree-removal helper and the
+   watcher (§6).
 7. **Rehearse it without Claude** (below). Then run the watcher once by hand (`-Once`) with one real
    branch queued.
 8. Store the `setup-token` token encrypted (§9).
@@ -485,11 +589,24 @@ and docs in under a minute, for no tokens.
 - **It proves the plumbing, not the judgement.** Conflict resolution and failure reports still need
   real runs.
 
+### Change the pipeline while it's live
+
+The watcher runs from the same checkout it integrates in, so an edit there can stop the queue (§13).
+
+1. **Prepare and rehearse on copies,** outside the checkout.
+2. **Stop the watcher only while it is idle** (§6).
+3. **Require a clean checkout, level with `origin/main`.**
+4. **Three-way merge the edits into what is there now,** and stop on a conflict. **Why:** a release may
+   have changed those files since the copies were taken, and copying over them would undo it.
+5. Parse every script and run the tests.
+6. Commit by explicit path, and push.
+7. **Restart the watcher in a `finally`,** so a failed step can't leave it stopped. Then read its log.
+
 **In `ember`:** `CLAUDE.md` ("Your role: check this first"), `.claude/commands/integrate.md`,
 `.claude/watch-releases.ps1`, `.claude/start-remote-server.ps1`, `.claude/stop-services.ps1`,
 `.claude/install-autostart.ps1`, `.claude/board/index.html`, `.worktreeinclude`, `.gitignore`, and in
 `.claude/scripts/`: `integration-suite.ps1`, `bump-version.ps1`, `remove-worktree.ps1`, `work.ps1`,
-`release-plan.ps1` and `test-release-plan.ps1`.
+`dequeue.ps1`, `release-plan.ps1` and `test-release-plan.ps1`.
 
 ---
 
@@ -539,6 +656,12 @@ Every one of these happened while building the reference implementation.
 - **An empty PowerShell result can arrive as one blank item.** Passed to a function it becomes `$null`,
   and piping `$null` runs the loop once, even inside `@()`. Every poll of an empty queue failed on it.
   Filter first: `$refs | Where-Object { $_ } | ForEach-Object { ... }`.
+- **`.Count` and `.Length` exist on every PowerShell object.** A hashtable without a `Length` key still
+  answers `$h.Length` with 1. Don't use either name for an optional key.
+- **A command that prints one line returns a string,** so `(git ...)[0]` is its first character. Use
+  `@(git ...)[0]`.
+- **`[Math]::Min(3, 0.4)` is 0.** A whole-number first argument can pick the integer version, which
+  rounds the other. Write `3.0`. It turned a replay of the estimates (§7) into a wrong result.
 
 ### Windows services
 
@@ -565,3 +688,7 @@ Every one of these happened while building the reference implementation.
 - Keep the CI emulator headless (`-no-window`), on its own port, and off the cores reserved for
   people and streams. Shut it down after each run.
 - Delay login tasks a minute, so the desktop and streaming settle first.
+- **Experiments must not compete with the pipeline.** While emulator CPU tests ran on the pipeline
+  emulator's cores, one release's emulator took almost 6 minutes to get going instead of about 1, and
+  the next run's never booted in time. Run side experiments one emulator at a time, at the lowest
+  priority, and shut them down whenever the pipeline's emulator is running.
