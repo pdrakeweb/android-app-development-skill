@@ -1,6 +1,6 @@
 ---
 name: android-app-development
-version: 0.9.0
+version: 0.11.0
 description: Guides building native Android apps (Kotlin, Jetpack Compose, Hilt) end to end — a structured intake interview, a spec, a plan approved before any code, an adversarial audit, an agent-executable test suite, and a beta release. Use when starting a new Android app, resuming or reviewing an existing one, setting up an Android toolchain or phone/tablet/Wear OS emulator, auditing before release, writing agent-executable test scenarios, triaging a bug report from real hardware, or specifying permissions, storage, or cloud sync. Do NOT use for iOS, Flutter, React Native or other cross-platform frameworks, for general Kotlin or JVM questions unrelated to an Android app, or for a one-off Android API question that needs an answer rather than a project.
 license: Apache-2.0
 compatibility: Builds Android apps with the JDK, Android SDK command-line tools and an emulator or device. The bundled scripts are bash and need adb, aapt2 and apksigner on PATH. Android CLI's emulator command does not work on Windows; AVDs are created manually there.
@@ -47,7 +47,7 @@ The phases, each with an artifact and an exit gate:
 | 6 · Beta release | signed release build, published | essential scenarios run on real hardware — or BLOCKED, recorded as such |
 | 7 · Handoff | `CLAUDE.md`, `EMULATOR.md`, `DEBUGGING.md`, revisions log | a zero-context subagent builds and tests it with nothing left to guess |
 
-Phases 3–5 loop; `lifecycle.md` states the exit condition and when to stop looping and escalate. Phases 0–2 (including 1b) happen once; re-opening one later is a deliberate act that gets written down, not a drift.
+Phases 3–5 loop; `lifecycle.md` states the exit condition and when to stop looping and escalate. For one person driving several independent features on an always-on build machine, Phase 3 can run as parallel worktree sessions feeding a release coordinator (`references/parallel-development.md`); most apps should not. Phases 0–2 (including 1b) happen once; re-opening one later is a deliberate act that gets written down, not a drift.
 
 ## Before you scaffold: the version pins
 
@@ -94,6 +94,7 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 | Setting up versioning, a tag-triggered release build, signing in CI, or publishing outside Play | `references/releasing.md` |
 | Specifying permissions, local storage, downloads, or cloud backup/sync; sending user data to a user-configured server; on-device AI | `references/permissions-storage-cloud.md` |
 | Delegating a large review or a research question to a subagent, or fanning out fixes across multiple files safely | `references/subagent-delegation.md` |
+| Parallel sessions, several features at once, a release coordinator, an integration queue, or starting sessions with Remote Control from my phone — an option, not the default | `references/parallel-development.md` |
 | Writing or trimming `CLAUDE.md`, sessions that read too much before starting, build output flooding context, or cutting token use in an existing repository | `references/context-economy.md` |
 
 ## House rules worth stating explicitly
