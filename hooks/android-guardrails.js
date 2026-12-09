@@ -81,16 +81,29 @@ function inspect(payload) {
   return notes;
 }
 
-// A visible emulator launched directly on Windows opens off the right edge of the desktop.
+// A bare launch runs at normal priority on every core, with no owner; its window opens off screen.
+// Killing by name, or killing the adb server, hits other sessions' and people's emulators.
 function inspectEmulatorLaunch(cmd, platform = process.platform) {
   if (platform !== 'win32') return [];
+  const notes = [];
+  const byName = /(?:taskkill|pkill|killall|Stop-Process|\bspps\b)[^\r\n;|]*(?:qemu|\bemulator(?:\.exe)?\b)/i.test(cmd) ||
+    /Get-Process[^\r\n;]*(?:qemu|\bemulator\b)[^\r\n;]*\|\s*(?:Stop-Process|kill)\b/i.test(cmd);
+  if (byName || /\badb(?:\.exe)?["']?\s+kill-server\b/i.test(cmd)) {
+    notes.push(
+      'That reaches every emulator on this machine, including ones other sessions and people are using. ' +
+      'Check what it hit with `stop-emulator.ps1 -List` and say so. Stop only your own: ' +
+      '`stop-emulator.ps1 -Port <port>` or `-Mine`.'
+    );
+  }
   const launches = /(?:\bemulator(?:\.exe)?\b|\$\{?EMU\w*\}?)["']?[^\r\n;|]*\s["']?-avd\b/i.test(cmd);
-  if (!launches || /-no-window|start-emulator.ps1/.test(cmd)) return [];
-  return [
-    'Emulator launched directly: on Windows its window opens off the right edge of the desktop. ' +
-    'Run `fit-emulator-windows.ps1 -Port <port>` now, and launch with `start-emulator.ps1 -Avd <name> ' +
-    '-Port <port>` next time (both in ${CLAUDE_SKILL_DIR}/scripts).',
-  ];
+  if (launches && !/start-emulator\.ps1/.test(cmd)) {
+    notes.push(
+      'Emulator launched directly: it runs at normal priority on every core, in the way of the people using ' +
+      'this machine, and no later session can tell whose it is. Stop it, and start it with ' +
+      '`start-emulator.ps1 -Avd <name> -Port <port> [-Headless]` (in ${CLAUDE_SKILL_DIR}/scripts).'
+    );
+  }
+  return notes;
 }
 
 function inspectBash(cmd) {

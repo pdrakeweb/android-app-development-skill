@@ -159,7 +159,8 @@ a `scripts/` directory of its own.
 | `skills/android-app-development/scripts/preflight.sh [dir]` | Does this machine's toolchain match the pins, and what does the project actually declare? |
 | `skills/android-app-development/scripts/verify-install.sh <apk> <pkg>` | Did it install, launch, reach the foreground, and survive without crashing? |
 | `skills/android-app-development/scripts/verify-artifact.sh <apk> [--release]` | Right ABIs, `targetSdk`, v2+ signature, and not accidentally debuggable? |
-| `skills/android-app-development/scripts/start-emulator.ps1` | Windows: start an emulator with its window on screen; fails if it is not |
+| `skills/android-app-development/scripts/start-emulator.ps1` | Windows: start an emulator on a few cores at low priority, with an owner on record and its window on screen; fails if any of that is not so |
+| `skills/android-app-development/scripts/stop-emulator.ps1` | Windows: list emulators with their health and owner; stop yours and those left behind, never anyone else's |
 | `skills/android-app-development/scripts/fit-emulator-windows.ps1` | Windows: are the emulator windows a person must use on screen and inside the usable area? |
 
 ## A note on the examples

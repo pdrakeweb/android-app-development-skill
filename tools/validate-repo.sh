@@ -55,6 +55,17 @@ for f in ./*.ps1 "$SKILL_DIR"/scripts/*.ps1; do
   fi
 done
 
+# Core choice and ownership rules. They read Windows processes, so CI on Linux skips them.
+if command -v powershell.exe >/dev/null 2>&1; then
+  if out="$(powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-emulator-lib.ps1)"; then
+    ok "emulator cores and ownership ($(printf '%s\n' "$out" | grep -c '^ok') checks)"
+  else
+    bad "emulator cores and ownership:"; printf '%s\n' "$out" | grep -v '^ok' | sed 's/^/        /'
+  fi
+else
+  printf '      not Windows — skipping the emulator ownership test\n'
+fi
+
 # ---- hook --------------------------------------------------------------------
 head_ "Hook"
 if need node; then
