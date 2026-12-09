@@ -361,41 +361,58 @@ is roughly 1–1.5 GB.
 
 ### Boot
 
-Start emulators **detached** — they don't exit on their own, so never run one in the foreground of
-a script that needs to keep going:
-
-**Start the adb daemon first.** An emulator launched while adb is down logs `Unable to connect to
-adb daemon on port: 5037` and never registers — `adb devices` stays empty while the process runs
-happily in the background, which looks like a hang.
+**Rule (Windows): every emulator start goes through `start-emulator.ps1`,** with a window or without.
+Never run a bare `emulator -avd`.
 
 ```bash
-"$ADB" start-server
-nohup "$EMU" -avd Pixel10Test -no-boot-anim -no-audio -port 5554 >/dev/null 2>&1 &
-nohup "$EMU" -avd Wear34 -no-boot-anim -no-audio -port 5558 >/dev/null 2>&1 &
+EMUS="${CLAUDE_SKILL_DIR}/scripts"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$EMUS/start-emulator.ps1" -Avd Pixel10Test -Port 5554 -Headless -Extra "-no-audio"
 ```
 
-**On Windows, do not launch a visible emulator that way.** Its window opens off the right edge of
-the desktop, every time. Use the launcher, which places the window, waits for boot, and exits
-non-zero if the window is not fully on screen:
+Leave out `-Headless` when a person needs to see it. A cold boot can take longer than a tool call's
+time limit: run it in the background. It exits 0 only when Android is up.
 
-```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_SKILL_DIR}/scripts/start-emulator.ps1" -Avd Pixel10Test -Port 5554 -Extra "-no-audio"
-```
+**Why:** tests can wait; people using the machine shouldn't. Five emulators started bare, at normal
+priority on every core, took a large share of a shared workstation all day. Most had been left behind
+days earlier, by sessions that were gone.
 
-Copy `start-emulator.ps1` and `fit-emulator-windows.ps1` into each project's `tools/` and make its
-`EMULATOR.md` start command the launcher, so a session without this skill gets it too.
+| It does | Why |
+|---|---|
+| Puts `emulator.exe` **and** its `qemu-system-*` child on a few cores at `BelowNormal`, reads both back, and stops the emulator if that didn't take | The child does the work, and appears a moment after the launcher. A pin nobody checks fails silently |
+| Records who started it, in `~/.android/emulator-owners/` | A later session can tell "in use" from "left behind" |
+| Stops emulators left behind before starting another, and reports the rest | See §8 |
+| Leaves a small watcher running beside it | It stops the emulator if its session is archived or Android inside it dies |
+| Starts the adb daemon first, at normal priority | An emulator launched while adb is down never registers, which looks like a hang. The daemon is shared, so it must not inherit the low priority |
 
+**Which cores,** first match wins:
 
-Ports are assigned in even pairs from 5554 upward in **boot order, not per-AVD** — the first
-emulator to finish booting is always `emulator-5554`, whichever AVD it was. Pin one explicitly
-with `-port` once you're running more than one at a time, and before doing anything destructive to
-a specific instance, confirm which AVD it actually is:
+1. `-Cpus 4-7`, then the `ANDROID_EMULATOR_CPUS` variable.
+2. The machine's own profile, if the `home-lab-workstation` skill is installed, then the `fenced-load`
+   skill's pool.
+3. Otherwise a quarter of the machine, from the cores Windows itself ranks lowest. Never assume those
+   are the last ones: the last core can be one of the most preferred.
+
+Copy `start-emulator.ps1`, `stop-emulator.ps1`, `emulator-lib.ps1` and `fit-emulator-windows.ps1` into
+each project's `tools/`, and make them the start and stop commands in its `EMULATOR.md`, so a session
+without this skill gets them too.
+
+**On macOS and Linux** there is no helper yet, and these are untested here. Start the adb daemon, then
+launch detached with `nohup nice -n 10 "$EMU" ... &` (Linux: add `taskset -c <cpus>`), check the child
+with `ps -o pid,ni,args`, and stop it in a `trap`.
+
+Without `-port`, ports are assigned in even pairs from 5554 upward in **boot order, not per-AVD**. The
+launcher always pins one, from 5554 to 5584. Before doing anything destructive to a specific instance,
+confirm which AVD it actually is:
 
 ```bash
 "$ADB" -s emulator-5554 emu avd name
 ```
 
-**Add `-no-window` for scripted runs.** `adb`, `uiautomator dump`, `screencap` and logcat need no
+**Two emulators given the same port both keep running.** The second has no port at all: adb never lists
+it, and its serial reaches the first one. Two sessions did this to each other by accident. The scripts
+check which process owns the port before they trust a serial.
+
+**Use `-Headless` for scripted runs.** `adb`, `uiautomator dump`, `screencap` and logcat need no
 window. On a machine with a locked desktop, a windowed emulator crashed and then hung in graphics
 start-up three times; the same AVD booted at once with `-no-window` (cause inferred, fix
 observed). An emulator a person must use does need a window, placed and sized for them.
@@ -431,9 +448,9 @@ build onto the watch reports `Success` and then fails in ways that look like app
 
 ### Emulator windows: always on screen
 
-**Rule (Windows): every emulator started with a window goes through `start-emulator.ps1`**, whether
-or not a person is expected to use it. People look at the screen while work runs, and cannot reach
-a window that is off it. Headless runs (`-no-window`) are exempt.
+Started bare on Windows, an emulator's window opens off the right edge of the desktop, every time.
+`start-emulator.ps1` places it, and exits 1 if it is not fully on screen. People look at the screen
+while work runs, and cannot reach a window that is off it.
 
 | Need | Do |
 |---|---|
@@ -448,7 +465,7 @@ What does **not** work: `window.x` / `window.y` in `emulator-user.ini` (ignored)
 **Why it came back once:** this was first written as a step to run after boot, only when a person
 had to use the emulator. The next project's own start command skipped it, and the same windows
 opened at the same x=1374 twelve days later. A placement step separate from the launch gets
-forgotten; keep it inside the launch. `android-guardrails.js` flags a bare visible launch.
+forgotten; keep it inside the launch. `android-guardrails.js` flags a bare launch.
 
 Two emulators started from a shell opened at x=1374, y=-120 on a 1707x960 display: off the right
 edge and above the top. The saved position in `emulator-user.ini` was not honoured. Moved on
@@ -471,7 +488,7 @@ then fails with *"more than one device/emulator"*.
 
 - Start yours on an explicit port (`-port 5560`) and `export ANDROID_SERIAL=emulator-5560` before
   any `adb` call or Gradle `connected*` task. Say so in the script header.
-- Kill only yours (`adb -s <serial> emu kill`). Never install on, restart or stop another.
+- Stop only yours (§8). Never install on, restart or stop another.
 - Before using any attached device, establish whose it is. A headless `emulator-5554` that the
   session had not started was most likely Android Studio's embedded emulator. Make dedicated AVDs
   instead of borrowing it.
@@ -626,12 +643,43 @@ Without it a connection gets **no reply and no error**, only a timeout.
 
 ## 8 · Shutting down
 
-```bash
-"$ADB" -s emulator-5554 emu kill
-```
+**Stop every emulator you started, when the work that needed it ends.** Don't leave one for next time:
+it keeps using the CPU, and the next boot resumes from its snapshot anyway.
 
-Leaving emulators running between sessions is fine and often faster — they snapshot on exit, and
-the next boot resumes from the snapshot instead of a cold boot.
+| When | Do |
+|---|---|
+| A script used one | `stop-emulator.ps1 -Port <port>` in its `finally` (bash: `trap ... EXIT`) |
+| Before you report the work finished, or a session is archived | `stop-emulator.ps1 -Mine` |
+| Something looks wrong, or the machine is slow | `stop-emulator.ps1 -List`: health, owner, priority and cores of each |
+| Some were left behind | `stop-emulator.ps1 -Sweep` (`start-emulator.ps1` does this first, every time) |
+
+**`adb devices` is not a health check.** Two abandoned emulators said `device` while Android inside them
+was dead, one using most of a core. `sys.boot_completed` stays `1` too. An emulator is broken, and gets
+stopped, when:
+
+- it hasn't booted in time;
+- adb says `offline` or `unauthorized`, or doesn't list it;
+- adb says `device`, but `adb shell service check activity` answers `not found`.
+
+**Left behind or only paused?**
+
+| Its owner | The scripts |
+|---|---|
+| Is running, or was active in the last hour | Leave it alone |
+| Was archived or deleted | Stop it |
+| Isn't running, and has been idle for over an hour | Stop it if headless. With a window, report it: a person may be using it |
+| Is unknown | Report it. **Ask the person,** then `-Port <port> -EvenIfNotMine` |
+
+- **A session whose process has ended may still be open.** The desktop app ends idle sessions' processes
+  to free memory, one after under three minutes, and starts them again later.
+- **Don't rely on a hook to clean up on archive.** None is documented to fire then, and a paused session
+  has no process to run one. That's why each emulator has its own watcher. It checks every 5 minutes,
+  and needs to see a broken emulator twice before stopping it.
+- **Why an emulator disappeared** is in `~/.android/emulator-owners/log.txt`.
+
+**Never `adb kill-server`, and never kill `qemu` or `emulator` by name.** Other sessions and people have
+emulators too. The scripts use `adb -s <serial> emu kill`, which worked even on an `unauthorized` one,
+then end only the processes whose start time and command line match.
 
 ---
 

@@ -686,7 +686,8 @@ Every one of these happened while building the reference implementation.
 
 - Run the watcher at low priority; Gradle, the emulator and Claude inherit it.
 - Keep the CI emulator headless (`-no-window`), on its own port, and off the cores reserved for
-  people and streams. Shut it down after each run.
+  people and streams. Shut it down after each run. `start-emulator.ps1` and `stop-emulator.ps1` do this
+  (`windows-toolchain-and-emulators.md` §4 and §8); pass `-OwnerPid` from a script outside Claude Code.
 - Delay login tasks a minute, so the desktop and streaming settle first.
 - **Experiments must not compete with the pipeline.** While emulator CPU tests ran on the pipeline
   emulator's cores, one release's emulator took almost 6 minutes to get going instead of about 1, and

@@ -1,0 +1,367 @@
+# emulator-lib.ps1 -- shared by start-emulator.ps1 and stop-emulator.ps1. Dot-sourced, not run.
+#
+# Three jobs: choose the cores an emulator may use, record who started it, and decide whether a
+# running emulator is in use, broken, or left behind.
+#
+# Records: ~/.android/emulator-owners/emulator-<port>.json, shared by every project and session of
+# this user. Stops are logged in log.txt beside them.
+# Keep this file ASCII-only (Windows PowerShell 5.1).
+
+$OwnerDir = Join-Path $HOME ".android\emulator-owners"
+$ClaudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
+$Sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+$Adb = Join-Path $Sdk "platform-tools\adb.exe"
+$EmulatorExe = Join-Path $Sdk "emulator\emulator.exe"
+$BootMinutes = 10     # younger than this, an emulator that does not answer is still booting
+$IdleMinutes = 60     # a paused session keeps its emulator this long after its last activity
+
+function Write-Log([string]$text) {
+    New-Item -ItemType Directory -Force $OwnerDir | Out-Null
+    Add-Content (Join-Path $OwnerDir "log.txt") ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $text)
+}
+
+# adb can hang on a wedged emulator, so every call has a time limit. Returns $null on a timeout.
+function Invoke-Adb([string]$arguments, [int]$seconds = 20) {
+    $info = New-Object Diagnostics.ProcessStartInfo $Adb, $arguments
+    $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($info)
+    $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($seconds * 1000)) { try { $p.Kill() } catch { Write-Log "adb $arguments timed out and could not be ended: $_" }; return $null }
+    # A daemon started by this call can hold the pipes open, so do not wait for them without a limit.
+    if (-not $out.Wait(2000)) { return "" }
+    [void]$err.Wait(500)
+    $out.Result.Trim()
+}
+
+# --- Cores ------------------------------------------------------------------------------------
+
+function ConvertTo-CpuList([string]$text) {
+    $list = @()
+    foreach ($part in ($text -split "[,\s]+" | Where-Object { $_ })) {
+        if ($part -match '^(\d+)-(\d+)$') { $list += [int]$Matches[1]..[int]$Matches[2] }
+        elseif ($part -match '^\d+$') { $list += [int]$part }
+        else { throw "Cannot read '$part' in the CPU list '$text'." }
+    }
+    @($list | Sort-Object -Unique)
+}
+
+# How much Windows prefers each core. The order is not the numbering: the last core is often one of
+# the most preferred. EfficiencyClass: higher is a faster kind of core. SchedulingClass: higher is
+# preferred among cores of one kind.
+function Get-CpuRanking {
+    if (-not ("EmuCpuSets" -as [type])) {
+        Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class EmuCpuSets {
+    [DllImport("kernel32.dll")] static extern bool GetSystemCpuSetInformation(IntPtr info, uint length, out uint needed, IntPtr process, uint flags);
+    public static List<int[]> Read() {
+        var rows = new List<int[]>(); uint n;
+        GetSystemCpuSetInformation(IntPtr.Zero, 0, out n, IntPtr.Zero, 0);
+        if (n == 0) return rows;
+        IntPtr b = Marshal.AllocHGlobal((int)n);
+        try {
+            if (!GetSystemCpuSetInformation(b, n, out n, IntPtr.Zero, 0)) return rows;
+            for (int o = 0; o < n; o += Marshal.ReadInt32(b, o))
+                rows.Add(new int[] { Marshal.ReadInt16(b, o + 12), Marshal.ReadByte(b, o + 14), Marshal.ReadByte(b, o + 15), Marshal.ReadByte(b, o + 18), Marshal.ReadByte(b, o + 20) });
+        } finally { Marshal.FreeHGlobal(b); }
+        return rows;
+    }
+}
+"@
+    }
+    # Affinity masks cover one processor group, so only group 0 (the first 64 CPUs) is used.
+    [EmuCpuSets]::Read() | Where-Object { $_[0] -eq 0 } | ForEach-Object {
+        New-Object PSObject -Property @{ Cpu = $_[1]; Core = $_[2]; Efficiency = $_[3]; Preference = $_[4] }
+    }
+}
+
+# A quarter of the machine, at least 4 CPUs and at most half, from the least preferred whole cores.
+function Select-LeastPreferredCpus($ranking, $allowed) {
+    $ranking = @($ranking)
+    $want = [Math]::Max(1, [Math]::Min([Math]::Max(4, [int][Math]::Floor($ranking.Count / 4)), [int][Math]::Floor($ranking.Count / 2)))
+    $cores = $ranking | Where-Object { $allowed -contains $_.Cpu } | Group-Object Core | Sort-Object `
+        @{ Expression = { ($_.Group | Measure-Object Efficiency -Maximum).Maximum } },
+        @{ Expression = { ($_.Group | Measure-Object Preference -Maximum).Maximum } },
+        @{ Expression = { [int]$_.Name }; Descending = $true }
+    $picked = @()
+    foreach ($c in $cores) { if ($picked.Count -ge $want) { break }; $picked += @($c.Group | ForEach-Object { $_.Cpu }) }
+    @($picked | Sort-Object)
+}
+
+# -Cpus, then ANDROID_EMULATOR_CPUS, then this machine's profile, then Windows' own ranking.
+function Get-EmulatorCpus([string]$Cpus = "") {
+    $source = ""; $list = @(); $reserved = @()
+    $profileFile = Join-Path $ClaudeDir ("skills\home-lab-workstation\machines\{0}.md" -f $env:COMPUTERNAME.ToLower())
+    $loadConf = if ($env:FENCED_LOAD_CONFIG) { $env:FENCED_LOAD_CONFIG } else { Join-Path $HOME ".config\fenced-load\fenced-load.conf" }
+    if ($Cpus) { $list = ConvertTo-CpuList $Cpus; $source = "-Cpus" }
+    elseif ($env:ANDROID_EMULATOR_CPUS) { $list = ConvertTo-CpuList $env:ANDROID_EMULATOR_CPUS; $source = "ANDROID_EMULATOR_CPUS" }
+    if (-not @($list).Count -and (Test-Path $profileFile)) {
+        $text = Get-Content $profileFile -Raw
+        if ($text -match '(?im)^[-*\s]*Emulators?\b[^\r\n]*?\bCPUs?\s+\**(\d[\d, -]*)' -or
+            $text -match '(?im)\ballowed pool\b[^\r\n]*?:\s*(?:CPUs?\s+)?\**(\d[\d, -]*)') {
+            $list = ConvertTo-CpuList $Matches[1]; $source = "the machine profile"
+        }
+    }
+    if (-not @($list).Count -and (Test-Path $loadConf)) {
+        $conf = @{}
+        foreach ($line in Get-Content $loadConf) { if ($line -match '^\s*(POOL|RESERVED)\s*=\s*([\d, -]+)') { $conf[$Matches[1]] = ConvertTo-CpuList $Matches[2] } }
+        $reserved = @($conf["RESERVED"] | Where-Object { $_ -ne $null })
+        if ($conf.ContainsKey("POOL")) { $list = @($conf["POOL"] | Where-Object { $reserved -notcontains $_ }); $source = "fenced-load.conf" }
+    }
+    if (-not @($list).Count) {
+        if ((Test-Path $profileFile) -and -not @($reserved).Count) { throw "This machine has a profile ($profileFile), but no emulator CPUs could be read from it. Pass -Cpus." }
+        $ranking = @(Get-CpuRanking)
+        if (-not $ranking) { throw "Windows did not report its core ranking. Pass -Cpus." }
+        $list = Select-LeastPreferredCpus $ranking @($ranking | ForEach-Object { $_.Cpu } | Where-Object { $reserved -notcontains $_ })
+        $source = "the cores Windows prefers least"
+    }
+    [long]$mask = 0
+    foreach ($c in $list) {
+        if ($c -ge [Math]::Min(64, [Environment]::ProcessorCount)) { throw "CPU $c (from $source) does not exist here." }
+        $mask = $mask -bor ([long]1 -shl $c)
+    }
+    if ($mask -eq 0) { throw "No CPUs left for emulators (from $source)." }
+    New-Object PSObject -Property @{ Mask = $mask; Cpus = ($list -join ","); Source = $source }
+}
+
+# Sets affinity and priority, reads both back, and returns what did not take (nothing = success).
+function Set-BackgroundPolicy($ids, [long]$mask, [string]$priority) {
+    foreach ($id in $ids) {
+        try {
+            $p = Get-Process -Id $id -ErrorAction Stop
+            $p.ProcessorAffinity = [IntPtr]$mask
+            $p.PriorityClass = $priority
+            $p = Get-Process -Id $id -ErrorAction Stop
+            if ([long]$p.ProcessorAffinity -ne $mask) { "$($p.ProcessName) ($id) has affinity 0x{0:X}, not 0x{1:X}" -f [long]$p.ProcessorAffinity, $mask }
+            if ("$($p.PriorityClass)" -ne $priority) { "$($p.ProcessName) ($id) has priority $($p.PriorityClass), not $priority" }
+        } catch { "process ${id}: $($_.Exception.Message)" }
+    }
+}
+
+# --- Processes and records --------------------------------------------------------------------
+
+# A pid is reused after its process ends; the pid with its start time is not.
+function Get-StartStamp([int]$id) {
+    try { (Get-Process -Id $id -ErrorAction Stop).StartTime.ToUniversalTime().Ticks.ToString() } catch { "" }
+}
+function Test-SameProcess($id, $stamp) { [bool]($id -and $stamp -and ((Get-StartStamp $id) -eq "$stamp")) }
+
+# Does this process really answer on its port? An emulator given a port that is taken keeps running
+# without one: adb never lists it, and its serial belongs to the other emulator.
+function Test-OwnsPort($emulator) {
+    [bool](Get-NetTCPConnection -State Listen -LocalPort $emulator.Port -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $emulator.Qemu })
+}
+
+# Every running emulator, from the processes. adb alone misses the ones it has lost.
+function Get-LiveEmulators {
+    foreach ($q in @(Get-CimInstance Win32_Process -Filter "Name LIKE 'qemu-system%'")) {
+        $cmd = "$($q.CommandLine)"
+        $port = 0
+        if ($cmd -match '\s-ports?\s+"?(\d+)') { $port = [int]$Matches[1] }
+        else {
+            $port = [int](Get-NetTCPConnection -State Listen -OwningProcess $q.ProcessId -ErrorAction SilentlyContinue |
+                Where-Object { $_.LocalPort -ge 5554 -and $_.LocalPort -le 5682 -and $_.LocalPort % 2 -eq 0 } |
+                Sort-Object LocalPort | Select-Object -First 1 -ExpandProperty LocalPort)
+        }
+        $avd = if ($cmd -match '\s(?:-avd\s+|@)"?([^\s"]+)') { $Matches[1] } else { "" }
+        $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($q.ParentProcessId)"
+        $launcher = if ($parent -and $parent.Name -eq "emulator.exe" -and $parent.CreationDate -le $q.CreationDate) { [int]$parent.ProcessId } else { 0 }
+        New-Object PSObject -Property @{
+            Port = $port; Serial = "emulator-$port"; Avd = $avd; Qemu = [int]$q.ProcessId; Launcher = $launcher
+            Started = $q.CreationDate; Headless = [bool]($cmd -match '\s-no-window\b' -or $q.Name -match 'headless')
+        }
+    }
+}
+
+function Get-RecordPath([int]$port) { Join-Path $OwnerDir "emulator-$port.json" }
+function Get-Record([int]$port) {
+    $f = Get-RecordPath $port
+    if (Test-Path $f) { try { Get-Content $f -Raw | ConvertFrom-Json } catch { $null } }
+}
+
+# The record counts only if it describes the process that is running now.
+function Get-LiveRecord($emulator) {
+    $r = Get-Record $emulator.Port
+    if ($r -and $r.qemuPid -eq $emulator.Qemu -and (Test-SameProcess $r.qemuPid $r.qemuStart)) { $r }
+}
+
+# The desktop app keeps one file per session, which says whether it is archived. Undocumented, so
+# nothing depends on finding it.
+function Find-SessionFile([string]$hostSession) {
+    if (-not $hostSession) { return "" }
+    foreach ($root in (Join-Path $env:APPDATA "Claude\claude-code-sessions"), (Join-Path $env:LOCALAPPDATA "Claude-Data\*\claude-code-sessions")) {
+        $f = Get-ChildItem (Join-Path $root "*\*\$hostSession.json") -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($f) { return $f.FullName }
+    }
+    ""
+}
+
+# Who is calling. Claude Code sets the session variables; without them it is the given or parent process.
+function Get-Me([int]$ownerPid = 0) {
+    $named = $true
+    $id = $ownerPid
+    if (-not $id -and $env:CLAUDE_PID) { $id = [int]$env:CLAUDE_PID }
+    if (-not $id) {
+        $named = $false
+        $id = $PID
+        if ([Environment]::CommandLine -match '(start|stop)-emulator\.ps1') { $id = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId }
+    }
+    New-Object PSObject -Property @{
+        ownerPid = $id; ownerStart = (Get-StartStamp $id); ownerNamed = $named
+        session = $(if ($ownerPid) { "" } else { "$env:CLAUDE_CODE_SESSION_ID" })
+        hostSession = $(if ($ownerPid) { "" } else { "$env:CLAUDE_CODE_HOST_SESSION_ID" })
+    }
+}
+
+function Save-Record($emulator, $me, $cpus, [string]$priority) {
+    New-Item -ItemType Directory -Force $OwnerDir | Out-Null
+    $record = [ordered]@{
+        serial = $emulator.Serial; port = $emulator.Port; avd = $emulator.Avd; headless = $emulator.Headless
+        qemuPid = $emulator.Qemu; qemuStart = (Get-StartStamp $emulator.Qemu)
+        launcherPid = $emulator.Launcher; launcherStart = $(if ($emulator.Launcher) { Get-StartStamp $emulator.Launcher } else { "" })
+        session = $me.session; hostSession = $me.hostSession; sessionFile = (Find-SessionFile $me.hostSession)
+        ownerPid = $me.ownerPid; ownerStart = $me.ownerStart; ownerNamed = $me.ownerNamed
+        project = (Get-Location).Path; recorded = (Get-Date).ToUniversalTime().ToString("o"); cpus = $cpus.Cpus; priority = $priority
+    }
+    $f = Get-RecordPath $emulator.Port
+    $record | ConvertTo-Json | Set-Content "$f.tmp" -Encoding UTF8
+    Move-Item "$f.tmp" $f -Force
+}
+
+function Test-Mine($record, $me) {
+    if ($record.session -and $me.session) { return $record.session -eq $me.session }
+    [bool]($record.ownerPid -eq $me.ownerPid -and "$($record.ownerStart)" -eq "$($me.ownerStart)")
+}
+
+# --- In use, broken or left behind ------------------------------------------------------------
+
+# held: in use. archived / gone: left behind. unclear: ask a person.
+# A missing process is not enough: the desktop app ends the process of an idle session to free
+# memory, and starts it again when the person comes back.
+function Get-OwnerState($record) {
+    if ($record.sessionFile) {
+        if (Test-Path $record.sessionFile) {
+            $archived = $false
+            try { $archived = (Get-Content $record.sessionFile -Raw | ConvertFrom-Json).isArchived -eq $true } catch { $archived = $false }
+            if ($archived) { return "archived", "its session was archived" }
+        } elseif (Test-Path (Split-Path $record.sessionFile)) { return "archived", "its session was deleted" }
+    }
+    if (Test-SameProcess $record.ownerPid $record.ownerStart) { return "held", "its owner is running" }
+    if (-not $record.session) {
+        if ($record.ownerNamed) { return "gone", "process $($record.ownerPid), which owned it, has ended" }
+        return "unclear", "the shell that started it has ended, and it belongs to no Claude session"
+    }
+    foreach ($f in @(Get-ChildItem (Join-Path $ClaudeDir "sessions\*.json") -ErrorAction SilentlyContinue)) {
+        try { $s = Get-Content $f.FullName -Raw | ConvertFrom-Json } catch { continue }
+        if ($s.sessionId -eq $record.session -and (Get-Process -Id $s.pid -ErrorAction SilentlyContinue)) { return "held", "its session is running" }
+    }
+    $transcript = Get-ChildItem (Join-Path $ClaudeDir "projects\*\$($record.session).jsonl") -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+    if (-not $transcript) { return "unclear", "its session is not running and has no transcript here" }
+    $idle = [int]((Get-Date).ToUniversalTime() - $transcript.LastWriteTimeUtc).TotalMinutes
+    if ($idle -lt $IdleMinutes) { return "held", "its session is paused, last active $idle min ago" }
+    "gone", "its session is not running and was last active $idle min ago"
+}
+
+# ok, booting or broken. "device" in adb devices is not health: Android can be dead behind it.
+function Get-Health($emulator) {
+    $problem = ""
+    if (-not (Test-OwnsPort $emulator)) {
+        $problem = "it does not own port $($emulator.Port), so adb cannot reach it"
+        if (((Get-Date) - $emulator.Started).TotalMinutes -lt $BootMinutes) { return "booting", $problem }
+        return "broken", $problem
+    }
+    $line = @("$(Invoke-Adb 'devices')" -split "\r?\n" | Where-Object { $_ -match "^$($emulator.Serial)\s" })
+    $state = if ($line) { ($line[0] -split "\s+")[1] } else { "not listed by adb" }
+    if ($state -ne "device") { $problem = "adb: $state" }
+    else {
+        # "Service activity: not found" also contains "found".
+        $answer = Invoke-Adb "-s $($emulator.Serial) shell service check activity" 30
+        if ($answer -eq $null) { $problem = "adb says device, but a shell command timed out" }
+        elseif ($answer -notmatch 'activity:\s+found') { $problem = "adb says device, but Android's activity service is not running" }
+    }
+    if (-not $problem) { return "ok", "" }
+    if (((Get-Date) - $emulator.Started).TotalMinutes -lt $BootMinutes) { return "booting", $problem }
+    "broken", $problem
+}
+
+# What a sweep may do about one emulator: keep, stop, or ask.
+function Get-Verdict($emulator, $me) {
+    $health, $problem = Get-Health $emulator
+    $record = Get-LiveRecord $emulator
+    $mine = $false; $owner = "unknown"; $state = "unknown"
+    if (-not $record) { $action = "ask"; $why = "no record of who started it" }
+    else {
+        $mine = Test-Mine $record $me
+        $owner = if ($mine) { "this session" } else { "$($record.project)" }
+        $state, $why = Get-OwnerState $record
+        $action = "keep"
+        if ($state -eq "archived") { $action = "stop" }
+        elseif ($state -eq "gone") {
+            $action = "stop"
+            if (-not $emulator.Headless) { $action = "ask"; $why += ", but it has a window a person may be using" }
+        }
+        elseif ($state -eq "unclear") { $action = "ask" }
+        elseif ($mine -and $health -eq "broken") { $action = "stop"; $why = $problem }
+    }
+    New-Object PSObject -Property @{ Emulator = $emulator; Record = $record; Mine = $mine; Owner = $owner; OwnerState = $state; Health = $health; Problem = $problem; Action = $action; Why = $why }
+}
+
+function Format-Verdict($v) {
+    $e = $v.Emulator
+    $age = (Get-Date) - $e.Started
+    $cpu = "?"
+    try {
+        $p = Get-Process -Id $e.Qemu -ErrorAction Stop
+        $cpu = "{0}, 0x{1:X}" -f $p.PriorityClass, [long]$p.ProcessorAffinity
+    } catch { $cpu = "ended or not readable" }
+    "  {0} {1}: {2}{3}, up {4:N1} h, {5}, owner: {6}. {7}: {8}" -f $e.Serial, $e.Avd, $v.Health,
+        $(if ($v.Problem) { " ($($v.Problem))" }), $age.TotalHours, $cpu, $v.Owner, $v.Action.ToUpper(), $v.Why
+}
+
+# --- Stopping ---------------------------------------------------------------------------------
+
+# Asks first (emu kill, by serial, which works even when adb says "unauthorized"), then ends only
+# the processes it identified. Never adb kill-server, never by process name. True if it is gone.
+function Stop-OneEmulator($emulator, [string]$reason) {
+    $stamps = @{}
+    foreach ($id in $emulator.Qemu, $emulator.Launcher) { if ($id) { $stamps[$id] = Get-StartStamp $id } }
+    $alive = { @($stamps.Keys | Where-Object { Test-SameProcess $_ $stamps[$_] }) }
+    if (& $alive) {
+        # By serial only if the serial is this emulator's; otherwise it would stop someone else's.
+        $wait = 0
+        if (Test-OwnsPort $emulator) { [void](Invoke-Adb "-s $($emulator.Serial) emu kill" 20); $wait = 60 }     # it may be saving a snapshot
+        $deadline = (Get-Date).AddSeconds($wait)
+        while ((& $alive) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        foreach ($id in (& $alive)) {
+            $now = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+            if ($now -and $now.Name -match '^(qemu-system|emulator)' -and $emulator.Avd -and $now.CommandLine -match "\s(-avd\s+|@)`"?$([regex]::Escape($emulator.Avd))(`"|\s|$)") {
+                Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+                $reason += "; $($now.Name) $id had to be forced"
+            }
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (& $alive) { Write-Log "$($emulator.Serial) $($emulator.Avd) COULD NOT BE STOPPED: $reason"; return $false }
+    $r = Get-Record $emulator.Port
+    if ($r -and $r.qemuPid -eq $emulator.Qemu) { Remove-Item (Get-RecordPath $emulator.Port) -Force -ErrorAction SilentlyContinue }
+    Write-Log "$($emulator.Serial) $($emulator.Avd) stopped: $reason"
+    $true
+}
+
+# Stops what was left behind, reports the rest. Returns lines to print; $script:SweepFailed counts failures.
+function Invoke-Sweep($me, [switch]$DryRun) {
+    $script:SweepFailed = 0
+    foreach ($e in @(Get-LiveEmulators)) {
+        $v = Get-Verdict $e $me
+        Format-Verdict $v
+        if ($v.Action -eq "stop" -and -not $DryRun) {
+            if (Stop-OneEmulator $e $v.Why) { "    stopped." } else { $script:SweepFailed++; "    COULD NOT BE STOPPED." }
+        }
+    }
+    # Records whose emulator has already gone.
+    foreach ($f in @(Get-ChildItem (Join-Path $OwnerDir "emulator-*.json") -ErrorAction SilentlyContinue)) {
+        try { $r = Get-Content $f.FullName -Raw | ConvertFrom-Json } catch { continue }
+        if (-not $DryRun -and -not (Test-SameProcess $r.qemuPid $r.qemuStart)) { Remove-Item $f.FullName -Force -ErrorAction SilentlyContinue }
+    }
+}
