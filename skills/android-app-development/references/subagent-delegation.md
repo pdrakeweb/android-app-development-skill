@@ -150,9 +150,8 @@ What makes it work:
 - **Sessions on one machine share its emulators**: each starts its own on its own port and
   touches no other (`windows-toolchain-and-emulators.md` §4).
 
-**To run the integration pass as a queue instead of in batches,** see `parallel-development.md`:
-workers signal a branch ready, and a coordinator merges, tests and releases one at a time, reverting
-what fails. It is an option for many independent features on an always-on machine, not the default.
+**To run the integration pass as an automatic queue,** see `parallel-development.md`: workers signal
+a branch ready, and a coordinator merges, tests and releases what is queued, sending back what fails. It is an option for many independent features on an always-on machine, not the default.
 A subagent there is never a worker and never queues anything, even inside a worktree.
 
 ## When to use which
