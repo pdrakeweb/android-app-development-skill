@@ -511,7 +511,12 @@ Every one of these happened while building the reference implementation.
   coordinator.
 - **A fixer's new worktree can start from a stale local branch.** The failure report is pushed to
   origin, but `git worktree add <path> <branch>` checks out the local branch. One fixer found no
-  report there and never started. Fast-forward to `origin/<branch>` before looking for it.
+  report there and never started.
+  - Fetch the branch, then `git merge --ff-only refs/remotes/origin/<branch>` in the worktree, whether
+    it is new or already existed.
+  - If it can't fast-forward, log that and leave the branch for the owner. Never reset it: it may hold
+    work that was never pushed.
+  - If the fetch fails, log that and stop. Otherwise the log blames a missing report.
 
 ### The shared root checkout
 
