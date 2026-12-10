@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: pdrakeweb/app-development-skill
-          ref: v0.2.0
+          ref: v0.5.0
           path: _app-development
 
       - uses: actions/setup-node@v4
