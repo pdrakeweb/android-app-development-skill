@@ -122,7 +122,7 @@ Anything past "preferences only" also pulls in:
   device identifiers before.
 
 The general file's backup/export/restore question, on Android, is answered in
-`permissions-storage-cloud.md`.
+`permissions-storage-cloud.md`. The Auto Backup mechanics are in `product-ux.md` §10.
 
 ---
 

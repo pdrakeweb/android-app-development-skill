@@ -45,6 +45,12 @@ Android overlay for `app-development:lifecycle.md`. Read that first; this file a
 - **Run `${CLAUDE_SKILL_DIR}/scripts/preflight.sh` once at the start of a cold session.** A JDK, Gradle or AGP mismatch produces configuration-time errors that never name the real cause, and an AGP 8-era scaffold does not build at all under AGP 9 (`platform-currency.md` §3).
 - **"Do not believe a build because it exited 0", Android's examples.** The SDK CLI returns 9 on success and 0 after installing nothing. Assert on the artifact (`testing-and-bugs.md` §6).
 - **Pin every version in one place:** a Gradle version catalog, so the Kotlin compiler and its annotation processors cannot drift apart.
+- **An early build for the owner's phone** (`app-development:lifecycle.md`, Phase 3). Put the APK where the phone can
+  fetch it, such as a shared drive folder or a GitHub release, with the version in the file name
+  (`App-0.3.0-beta.apk`). The owner allows installs from that app once. Sign every build that goes to their phone
+  with the release key and raise `versionCode` each time, so each one installs over the last and keeps their data.
+  A debug-signed build can't update a release-signed one, and uninstalling to get past that deletes their data. Run
+  the Phase 6 artifact check first, and keep the previous build to hand in case of a regression.
 
 **Exit gate, Android reading:** `${CLAUDE_SKILL_DIR}/scripts/verify-install.sh` exits 0 for the built APK, and at least one Phase 4 scenario covering the new feature's primary path has run with a recorded PASS.
 
