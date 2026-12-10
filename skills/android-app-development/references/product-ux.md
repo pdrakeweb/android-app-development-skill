@@ -16,6 +16,7 @@ owner's feedback on one shipped app. **Default** marks taste, which the project'
 - [8 · Two phones](#8--two-phones)
 - [9 · Privacy people can see](#9--privacy-people-can-see) — screenshots, Recents, clipboard, app lock, launcher alias
 - [10 · Upgrades and recovery](#10--upgrades-and-recovery) — one key, an install over the last release, Auto Backup
+- [11 · Documents and exports](#11--documents-and-exports) — receiving a file, the share sheet
 - [13 · Self-review: the Android lines](#13--self-review-the-android-lines)
 
 ---
@@ -108,6 +109,13 @@ must act on stays on the page: a snackbar disappears.
 | Copied text hidden in the clipboard preview | `ClipDescription.EXTRA_IS_SENSITIVE`; below API 33, the string `"android.content.extra.IS_SENSITIVE"` | It only hides the preview. Other apps can paste the text as before |
 | The least location | `ACCESS_COARSE_LOCATION`, asked for at the question that uses it | Store the place name, not the coordinates. A geocoder may send them to a service: say so, and let people type a place |
 
+**Keys and tokens.** Encrypt a stored key with an Android Keystore key
+(<https://developer.android.com/privacy-and-security/keystore>). That key can't be taken off the phone, so what it
+wraps doesn't survive a restore (§10). For tests, keep the real key in a proxy on the development machine
+(`app-development:ai-features.md` §7). An emulator reaches the machine through a fixed alias listed on Google's
+emulator networking page (<https://developer.android.com/studio/run/emulator-networking>), and a phone on USB needs a
+port forward. Allow plain HTTP to the proxy in a debug-only network security config.
+
 **App lock reacts to events, so each event is a test case:** the app opens, the screen goes off, a minute away, back
 from another app, and the phone unlocked with the app already in front. The last is the easiest to miss. Failure
 modes to look for:
@@ -165,6 +173,25 @@ needs no permission and no sign-in, and runs without the app open, so write the 
   what came back and what the welcome page says. Use realistic data. Google's steps, including the local
   transport, are at <https://developer.android.com/identity/data/testingbackup>.
 
+## 11 · Documents and exports
+
+**Receiving a file** the person was sent, such as a sealed sync or backup file from a messaging app, should need no
+"open a file" step (`app-development:product-ux.md` §8).
+
+- **Declare an intent filter.** `ACTION_VIEW` covers a tapped file, and `ACTION_SEND` the share sheet. Each carries
+  `android.intent.category.DEFAULT` and a `<data android:mimeType>`
+  (<https://developer.android.com/training/sharing/receive>).
+- **Read the `content://` URI you are given** with `ContentResolver.openInputStream`. You get no file path, and the
+  sender's read grant is temporary, so copy what you need before the screen closes.
+- **Decide what a file is from its contents,** a header and a version, and not from its name or MIME type. A
+  messaging app can label a custom file type as generic data, so test with the apps your people use.
+- **If the app is locked, copy the file into private storage at once** and import it after unlock. Show nothing
+  about it on the lock screen (§9).
+
+**Sharing a file out.** Use a `FileProvider` and `Intent.FLAG_GRANT_READ_URI_PERMISSION`, through
+`Intent.createChooser` (<https://developer.android.com/training/secure-file-sharing>). Never hand another app a
+`file://` URI. Mark copied text sensitive (§9).
+
 ## 13 · Self-review: the Android lines
 
 Add these to `app-development:product-ux.md` §13:
@@ -178,3 +205,4 @@ Add these to `app-development:product-ux.md` §13:
    passes a host test can fail on a phone
    (<https://developer.android.com/reference/java/util/regex/Pattern>).
 7. Were permission refusals, blocked notifications and the launcher alias checked on a device?
+8. Did a file received through the share sheet, and one received while the app was locked, import on a device?
