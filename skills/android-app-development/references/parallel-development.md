@@ -10,6 +10,7 @@ app) are Gradle, the emulator and the APK; its pipeline scripts are PowerShell a
 [3 · Feature Worker rules](#3--feature-worker-rules) ·
 [4 · The coordinator runbook](#4--the-coordinator-runbook) ·
 [5 · The change-aware suite](#5--the-change-aware-integration-suite) ·
+[6 · The watcher](#6--the-watcher) ·
 [8 · Reporting outcomes](#8--reporting-outcomes-to-workers-and-the-owner) ·
 [11 · Remote Control](#11--starting-workers-from-a-phone-remote-control) ·
 [12 · Setting it up](#12--setting-it-up-in-order) · [13 · Traps](#13--traps)
@@ -65,6 +66,17 @@ The central checks, in their Android form (the general table has the generic row
 
 ---
 
+## 6 · The watcher
+
+- **On Windows, clear the emulators' shared quit signal on every poll,** during a run too. The function is
+  in `windows-toolchain-and-emulators.md` §8. **Why:** `stop-emulator.ps1` clears it only for emulators it
+  stops. A smoke test that ends with its own `adb emu kill` leaves every other headless emulator using a
+  full core.
+- **In the reference implementation** it polls every 60 seconds, and every 30 during a run. It cleared the
+  signal once in each of the first seven releases.
+
+---
+
 ## 8 · Reporting outcomes to workers and the owner
 
 - **Check the APK's `versionName` and `versionCode` first** (`aapt2 dump badging`), and the uploaded
@@ -103,8 +115,8 @@ The central checks, in their Android form (the general table has the generic row
   people and streams. Shut it down after each run. `start-emulator.ps1` and `stop-emulator.ps1` do this
   (`windows-toolchain-and-emulators.md` §4 and §8); pass `-OwnerPid` from a script outside Claude Code.
 - **A clean shutdown can make the other headless emulators use a full core each** while idle. `stop-emulator.ps1`
-  prevents that; a bare `adb emu kill` doesn't. The check and the one-line fix are in
-  `windows-toolchain-and-emulators.md` §8.
+  prevents that; a bare `adb emu kill` doesn't, so the watcher clears it too (§6). The check and the one-line
+  fix are in `windows-toolchain-and-emulators.md` §8.
 - **Experiments must not compete with the pipeline.** While emulator CPU tests ran on the pipeline
   emulator's cores, one release's emulator took almost 6 minutes to get going instead of about 1, and
   the next run's never booted in time. Run side experiments one emulator at a time, at the lowest
