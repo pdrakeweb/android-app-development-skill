@@ -14,6 +14,8 @@
 #
 # It uses "adb emu kill" by serial, then ends only the processes it identified. Never use
 # "adb kill-server" or kill qemu by name instead: other sessions and people have emulators too.
+# After each stop it resets the event that headless emulators share. Otherwise one clean quit leaves the
+# others using a full core each while idle.
 # Exit code: 0 done, 1 something could not be stopped, 3 refused or bad arguments.
 # Windows only. Keep this file ASCII-only (Windows PowerShell 5.1).
 

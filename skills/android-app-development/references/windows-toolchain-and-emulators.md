@@ -14,7 +14,8 @@ see §6.
 [§4 Boot/install/launch](#4--booting-installing-and-launching) · [§5 Verify](#5--verify-its-actually-running) ·
 [§6 Windows path traps](#6--windows-specific-path-and-shell-gotchas) ·
 [§7 Emulator networking limits](#7--emulator-networking-limitations-know-these-before-you-debug-the-wrong-thing) ·
-[§8 Shutdown](#8--shutting-down) · [§9 Scope](#9--scope-of-this-document)
+[§8 Shutdown](#8--shutting-down), and
+[idle emulators that use a full core](#an-idle-headless-emulator-that-uses-a-full-core) · [§9 Scope](#9--scope-of-this-document)
 
 ---
 
@@ -680,6 +681,108 @@ stopped, when:
 **Never `adb kill-server`, and never kill `qemu` or `emulator` by name.** Other sessions and people have
 emulators too. The scripts use `adb -s <serial> emu kill`, which worked even on an `unauthorized` one,
 then end only the processes whose start time and command line match.
+
+### An idle headless emulator that uses a full core
+
+**Symptom (Windows):** Android inside is 98-100% idle, but each `-no-window` emulator uses 1.0 to 1.4 cores, even
+while paused. **Cause:** a bug in the emulator, set off when another headless emulator quits cleanly.
+
+**`stop-emulator.ps1` clears it after every emulator it stops,** so the fix below is for emulators that were stopped
+some other way. If the reset fails, the stop still counts, and the script says so. A project with an older copy of the
+scripts in its `tools/` needs the new `emulator-lib.ps1`.
+
+**Check.** It changes nothing. Run it in PowerShell, as the same user and in the same Windows login session:
+
+```powershell
+$e = [Threading.EventWaitHandle]::OpenExisting('winsys-qt::sWakeEvent'); $e.WaitOne(0); $e.Dispose()
+```
+
+`True`: every headless emulator in the session is spinning. `False`: none is. An error: none is open.
+
+**Fix.** No restart and no administrator rights:
+
+```powershell
+$e = [Threading.EventWaitHandle]::OpenExisting('winsys-qt::sWakeEvent'); $e.Reset(); $e.Dispose()
+```
+
+- **It reaches every headless emulator in that login session,** other projects' included. It only stops the spin: two
+  that had been up for over 30 hours kept running and answering adb.
+- **It comes back at the next clean quit that doesn't go through the script,** a bare `adb emu kill` for example. Run
+  the fix after it, or every minute from something already running.
+- **Reset only after the quitting process has gone.** A reset within microseconds of another emulator's quit could
+  leave that one stuck on exit (inferred, never seen).
+- **Closing every headless emulator in the session also clears it** (from the report below).
+
+**Why it happens:**
+
+- The headless window loop only waits for "quit", on a Windows event with a fixed name and manual reset. All headless
+  emulators in a login session therefore share one event.
+- A clean quit signals it, and the emulator never resets it. The others then spin, and so does any started while one is still open.
+- Read in source, in `winsys-headless.cpp` of `platform/external/qemu`: the same code is in the 33, 34, 35.1, 35.6 and
+  36.1 release branches and in `emu-main-dev` (December 2026). Updating probably doesn't help (inferred).
+- Also from source: force-killed emulators don't set it off, and windowed ones neither cause it nor suffer from it.
+- Found independently, with the same cause: <https://github.com/ModAVD/ModAVD/issues/296> (in Chinese).
+
+**Measured** on emulator 37.2.13 with WHPX. One emulator was given a private event and nothing else changed:
+
+| State | Cores |
+|---|---|
+| Shared event, signalled | 1.18-1.23 |
+| Private event, not signalled | 0.20-0.21 |
+| Private event, signalled | 1.42 |
+| Private event, reset | 0.18 |
+| Reset, screen off | 0.06 |
+
+With two emulators on one private event, B used 0.10 cores, 1.05 after A quit cleanly, and 0.12 after a reset.
+
+On the real shared event, a reset took two emulators that had been up for more than 31 and 34 hours from 1.35 and 1.33
+cores to 0.35 and 0.39 (20-second samples). The event was still clear 20 seconds later.
+
+With the script: stopping a third emulator signalled the shared event, the script cleared it 2.7 seconds later, and the
+other two used the same as before (0.39 and 0.43 cores, then 0.43 and 0.42).
+
+**Common advice that didn't fix it (measured).** The spinning thread stayed at 0.91-1.00 cores throughout:
+
+| Change | Total cores, idle |
+|---|---|
+| None | 1.20-1.22 |
+| Audio off | 1.20-1.25 |
+| Hardware GPU on | 1.15-1.21 |
+| Audio, sensors, GPS and camera off | 1.05-1.20 |
+| All of those off, GPU on | 1.02-1.10 |
+| Audio, sensors, GPS and camera off (second round's baseline) | 1.05-1.11 |
+| The same, and Wi-Fi off | 1.05-1.07 |
+| The same, and Bluetooth and UWB off | 1.05-1.06 |
+| The same, and `-cores 1` (not confirmed inside the guest) | 1.04-1.07 |
+| The same, and Wi-Fi, Bluetooth and UWB off | 1.06-1.17 |
+
+Turning off what a test doesn't need is still reasonable. It just isn't a fix for this.
+
+#### Pausing an emulator you still need
+
+**Default: reset the event and leave it running.** Once the spin is fixed, pausing saves only another 0.1-0.2 cores,
+and it leaves the guest's clock wrong. Without the fix it saves almost nothing (0.96-1.01 cores while paused).
+
+Measured with the spin fixed: one emulator on 8 logical CPUs at Idle priority, API 36 `google_apis` x86_64, 4 virtual
+cores, 2 GB of guest RAM.
+
+| Option | Cores | Memory held | Back in use | What breaks |
+|---|---|---|---|---|
+| Leave it running | 0.1-0.25 (0.06 with the screen off) | About 3.5 GB | At once | Nothing |
+| `adb emu avd pause`, then `resume` | 0.01-0.02 | The same | adb 0.1 s, app 0.2-0.4 s | The guest clock stays behind by the paused time |
+| Snapshot, quit, start from it | 0 | None; 2.5 GB on disk | Save 2 s, quit 1-2 s, then adb 5.6-7.8 s, app 5.8-8.6 s | Everything written after the snapshot, and port forwards. The clean quit makes the others spin |
+| Suspend the process from Windows | 0 | The same | adb under 0.1 s | The process is unresponsive, and the clock was corrected inconsistently |
+
+- **What survived `avd pause`:** the app process, the adb connection, a port forward and the simulated Wi-Fi addresses.
+  Two emulators could ping each other again in under 0.1 s after 60 s, with one or both paused.
+- **`adb devices` still says `device` while paused,** so it can't tell you that an emulator is paused.
+
+**Not tested:**
+
+- emulator versions other than 37.2.13;
+- how emulators behave in the long term after a reset;
+- a reset at the same moment as another emulator's quit;
+- pauses over 2 minutes, app-level discovery or pairing after a pause, or Bluetooth after a pause.
 
 ---
 

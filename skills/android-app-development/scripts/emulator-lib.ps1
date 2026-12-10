@@ -13,6 +13,7 @@ $Sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALA
 $Adb = Join-Path $Sdk "platform-tools\adb.exe"
 $EmulatorExe = Join-Path $Sdk "emulator\emulator.exe"
 $BootMinutes = 10     # younger than this, an emulator that does not answer is still booting
+$WakeEvent = "winsys-qt::sWakeEvent"     # shared by all headless emulators in this Windows session; see Reset-WakeEvent
 $IdleMinutes = 60     # a paused session keeps its emulator this long after its last activity
 
 function Write-Log([string]$text) {
@@ -321,6 +322,20 @@ function Format-Verdict($v) {
 
 # --- Stopping ---------------------------------------------------------------------------------
 
+# A headless emulator that quits cleanly leaves this shared event signalled, and every other headless
+# one then uses a full core while idle. Call it only once the quitting process has gone.
+# Returns "none" (no event: no headless emulator is open), "clear", "reset", or "failed: <why>".
+function Reset-WakeEvent([string]$name = $WakeEvent) {
+    $e = $null
+    try {
+        if (-not [Threading.EventWaitHandle]::TryOpenExisting($name, [ref]$e)) { return "none" }
+        if (-not $e.WaitOne(0)) { return "clear" }
+        if ($e.Reset()) { return "reset" }
+        "failed: Windows refused the reset"
+    } catch { "failed: $($_.Exception.Message)" }
+    finally { if ($e) { $e.Dispose() } }
+}
+
 # Asks first (emu kill, by serial, which works even when adb says "unauthorized"), then ends only
 # the processes it identified. Never adb kill-server, never by process name. True if it is gone.
 function Stop-OneEmulator($emulator, [string]$reason) {
@@ -345,6 +360,14 @@ function Stop-OneEmulator($emulator, [string]$reason) {
     if (& $alive) { Write-Log "$($emulator.Serial) $($emulator.Avd) COULD NOT BE STOPPED: $reason"; return $false }
     $r = Get-Record $emulator.Port
     if ($r -and $r.qemuPid -eq $emulator.Qemu) { Remove-Item (Get-RecordPath $emulator.Port) -Force -ErrorAction SilentlyContinue }
+    # A problem here is reported, but the stop itself still succeeded. Write-Host, because the
+    # caller reads this function's output as true or false.
+    $wake = Reset-WakeEvent
+    if ($wake -eq "reset") { $reason += "; cleared the event that makes other headless emulators spin" }
+    elseif ($wake -like "failed*") {
+        $reason += "; wake event $wake"
+        Write-Host "Other headless emulators may now use a full core each while idle: their shared event could not be reset ($wake)."
+    }
     Write-Log "$($emulator.Serial) $($emulator.Avd) stopped: $reason"
     $true
 }

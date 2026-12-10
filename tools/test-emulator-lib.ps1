@@ -1,4 +1,4 @@
-# test-emulator-lib.ps1 -- which cores, and who owns what, without starting an emulator.
+# test-emulator-lib.ps1 -- which cores, who owns what, and the shared wake event, without starting an emulator.
 # Windows only. Not shipped with the skill. Exit code: 0 all passed, 1 something failed.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("emu-lib-" + [Guid]::NewGuid().ToString("N"))
 $env:CLAUDE_CONFIG_DIR = $tmp; $env:COMPUTERNAME = "TESTHOST"
@@ -59,6 +59,28 @@ try {
     Check "archived, even with its process still there" (State ($live + @{ sessionFile = $file })) "archived"
     Remove-Item $file
     Check "deleted" (State @{ sessionFile = $file }) "archived"
+
+    # The wake event. Always a private name: the real one belongs to every headless emulator that is open.
+    $WakeEvent = "emu-lib-test-" + [Guid]::NewGuid().ToString("N")
+    $OwnerDir = Join-Path $tmp "owners"; $log = Join-Path $OwnerDir "log.txt"
+    $gone = New-Object PSObject -Property @{ Serial = "emulator-0"; Avd = "Test"; Port = 0; Qemu = 0; Launcher = 0 }
+    function Stop-Gone { Stop-OneEmulator $gone "test" 6>$null }
+    Check "no event is normal" (Reset-WakeEvent) "none"
+    Check "a stop without the event succeeds" (Stop-Gone) "True"
+    $event = New-Object Threading.EventWaitHandle $false, ([Threading.EventResetMode]::ManualReset), $WakeEvent
+    try {
+        Check "an event that is clear is left alone" (Reset-WakeEvent) "clear"
+        [void]$event.Set()
+        Check "a signalled event is reset" (Reset-WakeEvent) "reset"
+        Check "and stays clear" $event.WaitOne(0) "False"
+        [void]$event.Set()
+        Check "a stop resets it" "$(Stop-Gone) $($event.WaitOne(0))" "True False"
+        Check "and logs that" ([bool]((Get-Content $log)[-1] -match "cleared the event")) "True"
+        function Reset-WakeEvent { "failed: test" }
+        Check "a failed reset is not a failed stop" (Stop-Gone) "True"
+        Check "but it is said" ([bool]("$(Stop-OneEmulator $gone 'test' 6>&1)" -match "could not be reset .failed: test")) "True"
+        Check "and logged" ([bool]((Get-Content $log)[-1] -match "wake event failed: test")) "True"
+    } finally { $event.Dispose() }
 } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 if ($script:failed) { "$($script:failed) failed"; exit 1 }
 exit 0
