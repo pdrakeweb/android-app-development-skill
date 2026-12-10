@@ -708,10 +708,29 @@ $e = [Threading.EventWaitHandle]::OpenExisting('winsys-qt::sWakeEvent'); $e.Rese
 - **It reaches every headless emulator in that login session,** other projects' included. It only stops the spin: two
   that had been up for over 30 hours kept running and answering adb.
 - **It comes back at the next clean quit that doesn't go through the script,** a bare `adb emu kill` for example. Run
-  the fix after it, or every minute from something already running.
+  the fix after it, or on every poll of something already running (below).
 - **Reset only after the quitting process has gone.** A reset within microseconds of another emulator's quit could
   leave that one stuck on exit (inferred, never seen).
 - **Closing every headless emulator in the session also clears it** (from the report below).
+
+**From a script that already polls,** such as a release watcher (`parallel-development.md` §6):
+
+```powershell
+function Clear-EmulatorQuitSignal([string]$name = 'winsys-qt::sWakeEvent') {
+    $e = $null
+    if (-not [Threading.EventWaitHandle]::TryOpenExisting($name, [ref]$e)) { return }   # no headless emulator is open
+    try {
+        if (-not $e.WaitOne(0)) { return }
+        Start-Sleep 2            # let the emulator that is quitting see it first
+        $null = $e.Reset()
+        'EMULATOR: cleared the shared quit signal.'   # send this to the script's log
+    } finally { $e.Dispose() }
+}
+```
+
+- **Call it in its own `try`/`catch`,** and log an error, so a failure can't stop the poll.
+- **Run it in the emulators' login session.** A Windows service, or a task set to run whether or not the user is
+  logged on, is in another session and can't see the event.
 
 **Why it happens:**
 
@@ -740,6 +759,10 @@ cores to 0.35 and 0.39 (20-second samples). The event was still clear 20 seconds
 
 With the script: stopping a third emulator signalled the shared event, the script cleared it 2.7 seconds later, and the
 other two used the same as before (0.39 and 0.43 cores, then 0.43 and 0.42).
+
+With a release watcher clearing it on every poll: over seven releases, each ending its test emulator with a bare
+`adb emu kill`, it cleared the event seven times. Two long-running emulators stayed at about 0.4-0.5 cores each,
+down from about 1.35.
 
 **Common advice that didn't fix it (measured).** The spinning thread stayed at 0.91-1.00 cores throughout:
 
