@@ -25,7 +25,7 @@ coordinator:
 - An always-on build machine is available to run the coordinator, its emulator and its builds.
 - **The machine is shared and can't spare an unattended emulator** for minutes at a time.
 - In the cost table, "Releases are candidates only": the pipeline covers unit tests, builds and one
-  emulator launch.
+  emulator launch, plus a scripted journey on minor and major releases once you have written one.
 - **A change needs a schema migration or touches an invariant.** That wants one careful session,
   in the root checkout, with a human watching (`permissions-storage-cloud.md`).
 
@@ -46,11 +46,24 @@ The queue diagram's "fast tests" step is JVM tests on Android.
 
 ## 4 · The coordinator runbook
 
-- **Step 7, the machine failed:** the emulator didn't boot, the SDK is missing, the disk or network
-  gave out.
-- **Step 8, the version bump:** `versionName`'s patch, and `versionCode` with it (derived, per
-  `releasing.md` §1). Commit by explicit path, tag, build the bundle and the APK, then push `main`
-  and the tag together.
+- **The version bump:** `versionName` by the release level, and `versionCode` with it (derived, per
+  `releasing.md` §1). It is a local commit made before the suite, because the suite builds the release APK
+  and bundle (§5). Push it with its tag once they pass.
+- **When the machine failed:** the emulator didn't boot, the SDK or the keystore is missing, the disk or
+  network gave out.
+
+**What the level script looks for on Android:**
+
+| Level | In the diff |
+|---|---|
+| Major | A changed version constant in the code that defines a sync, pairing, file or encryption format |
+| Minor | A new schema file in Room's exported schema folder |
+| Minor | An added `<uses-permission>`, `<activity>`, `<service>`, `<receiver>` or `<provider>` line in the manifest |
+| Minor | Two or more new Kotlin files in the UI packages. This stands in for "new screens", so a new shared component counts too |
+
+**The full journey** for minor and major releases needs one emulator per device in the flow, such as two
+for an app that pairs phones. Its upgrade check is `adb install -r` of the new release APK over the
+previous one, with data in place. Keep each release's APK, so the script has one to start from.
 
 ---
 
@@ -61,8 +74,16 @@ The central checks, in their Android form (the general table has the generic row
 | Check | Why it is central |
 |---|---|
 | Debug **and** release-variant unit tests, every module named | Release-variant tests fail where debug passes (§13) |
-| Debug build, plus a shrunk build | R8 breaks what the debug build hides |
-| A headless emulator smoke test: install, launch, empty crash buffer, process alive | One emulator, owned by the coordinator, on its own port (`windows-toolchain-and-emulators.md` §4) |
+| The signed release APK and bundle (`assembleRelease bundleRelease`). `assembleDebug` if there is no release | R8 breaks what the debug build hides |
+| A headless emulator smoke test **of that release APK**: install, launch, empty crash buffer, process alive | One emulator, owned by the coordinator, on its own port (`windows-toolchain-and-emulators.md` §4) |
+
+- **No separate shrunk variant.** One that exists only to check R8 is a second R8 run, and its APK isn't
+  the one you ship. Build release once, launch that APK, and copy the same files to the release folder.
+- **Check the keystore in its own Gradle task, before the build,** and exit 2 if it fails. Inside
+  `assembleRelease`, a missing key looks like a broken change.
+- **`adb uninstall` the app from the pipeline's emulator before installing.** A debug build left there is
+  signed with another key, so the release APK fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Name the
+  emulator with `-s`: uninstalling deletes the app's data.
 
 ---
 
