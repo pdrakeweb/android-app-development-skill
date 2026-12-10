@@ -92,7 +92,7 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 | Setting up a machine, or creating/booting phone, tablet, or Wear OS emulators | `references/windows-toolchain-and-emulators.md` |
 | Android glossary in plain words, and toolchain setup by audience level | `references/user-calibration.md` |
 | Material roles, theme generation, Compose and JVM design tooling | `references/design-phase.md` |
-| Building or reviewing a screen on Android: bottom bar, snackbars, work that outlives the screen, app lock, screenshots and clipboard, upgrades | `references/product-ux.md` |
+| Building or reviewing a screen on Android: bottom bar, snackbars, work that outlives the screen, app lock, screenshots and clipboard, upgrades and Auto Backup | `references/product-ux.md` |
 | adb test plans, scripted journeys, screenshot testing, what the JVM can prove, MASVS | `references/testing-and-bugs.md` |
 | Signing, a tag-triggered APK build, publishing outside Play | `references/releasing.md` |
 | Specifying permissions, local storage, downloads, or cloud backup/sync; sending user data to a user-configured server; on-device AI | `references/permissions-storage-cloud.md` |

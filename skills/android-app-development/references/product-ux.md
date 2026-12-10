@@ -10,11 +10,12 @@ owner's feedback on one shipped app. **Default** marks taste, which the project'
 - [1 · Where else to look](#1--where-else-to-look) — the Android places a rename or fix has to reach
 - [3 · Guided flows](#3--guided-flows) — drag to select in a grid
 - [4 · Navigation](#4--navigation) — the bottom bar, swiping between tabs, the overflow menu
+- [5 · Components and hierarchy](#5--components-and-hierarchy) — graphics TalkBack can read
 - [6 · Waiting, failure and status](#6--waiting-failure-and-status) — snackbars, and work that outlives the screen
 - [7 · Settings](#7--settings) — a checkmark has to ask the system
 - [8 · Two phones](#8--two-phones)
 - [9 · Privacy people can see](#9--privacy-people-can-see) — screenshots, Recents, clipboard, app lock, launcher alias
-- [10 · Upgrades](#10--upgrades) — one key, and an install over the last release
+- [10 · Upgrades and recovery](#10--upgrades-and-recovery) — one key, an install over the last release, Auto Backup
 - [13 · Self-review: the Android lines](#13--self-review-the-android-lines)
 
 ---
@@ -48,6 +49,17 @@ A rename, removal or restyle (`app-development:product-ux.md` §1) also covers:
   - turn it off on pages with unsaved input or their own sideways gesture;
   - animate a tap and a swipe the same way.
 - **Secondary actions on a detail page go in the overflow menu,** not in a row of buttons.
+
+## 5 · Components and hierarchy
+
+**Graphics are silent to TalkBack unless you describe them** (`app-development:product-ux.md` §5). Anything drawn on
+a `Canvas` has no accessibility information of its own.
+
+- **Describe the whole graphic once:** `Modifier.semantics { contentDescription = "Groceries, 40% of spending" }`.
+  Merge or clear the semantics of the pieces inside, so it isn't read twice.
+- **Report progress with `progressBarRangeInfo`,** and a stage with `stateDescription` ("Step 2 of 4, Shipped").
+- **Add a label or icon wherever colour carries meaning,** and check the contrast in both themes.
+- **A bar that can be tapped is at least 48 dp tall.**
 
 ## 6 · Waiting, failure and status
 
@@ -114,7 +126,7 @@ on one.
 setting, but Android keeps the alias. Compare the two at every start, and enable the new alias before disabling the
 old one.
 
-## 10 · Upgrades
+## 10 · Upgrades and recovery
 
 - **One signing key for the life of the app.** Android refuses an update signed with a different key, and
   uninstalling to get past that deletes the data. Have the release build check the certificate's fingerprint.
@@ -122,7 +134,36 @@ old one.
   one.
 - **Schema changes** follow `permissions-storage-cloud.md`: an exported schema, a real migration, no destructive
   fallback.
-- **On a restored install, offer Restore first.**
+
+**Auto Backup copies app data to the person's Google account unless you decide otherwise.** It is on by default,
+needs no permission and no sign-in, and runs without the app open, so write the decision down
+(<https://developer.android.com/identity/data/autobackup>).
+
+- **What it is.** A private folder per app in the person's Google Drive, 25 MB at most, not counted against their
+  quota. Only the latest backup is kept, and nobody can read it, the person included. It runs about nightly when
+  backup is on and the phone is idle and on Wi-Fi, and some phones never run it. Over 25 MB, it is skipped.
+- **Decide per store, in the spec and on the Settings screen.** Say what is copied, what never is, and what the
+  person needs to restore. For sensitive data, copy nothing by default.
+- **One rules file per Android generation.** Android 12 and later read `android:dataExtractionRules`, with separate
+  `<cloud-backup>` and `<device-transfer>` sections (`target-sdk-gotchas.md`). Android 11 and earlier read
+  `android:fullBackupContent`. On Android 12 and later, `allowBackup="false"` can leave device-to-device transfer on
+  for some makers' phones, so exclude in the rules too.
+- **For sensitive data, back up one file you made.** An `<include>` rule switches the default off, so listing only
+  an export file backs up only that file. Encrypt it yourself, with a key the person holds. The copy is then your
+  format, not a database that carries a per-install identity (`permissions-storage-cloud.md`).
+- **The rules are static, so the Settings switch works through the file.** On: write or refresh the export. Off:
+  delete it. Default off.
+- **Don't count on the system's encryption alone.** From Android 9, cloud backups get a client-side secret only
+  when backup is on and the phone has a screen lock. `disableIfNoEncryptionCapabilities="true"` in
+  `<cloud-backup>` refuses a backup that can't be encrypted, but device-to-device transfers aren't covered.
+- **Not everything comes back.** Keystore-wrapped keys are useless on a new phone. `noBackupFilesDir` and cache
+  are never copied. Exclude files tied to one device, such as a push token.
+- **A restored install is a first launch with a file already there.** Detect it, lead the welcome page with
+  Restore, and let the person start fresh instead. Restoring adds what is missing and never removes, and starting
+  a new profile over a restored file leaves the old one alone.
+- **Test it:** `adb shell bmgr enable true`, `adb shell bmgr backupnow <package>`, uninstall, reinstall, then check
+  what came back and what the welcome page says. Use realistic data. Google's steps, including the local
+  transport, are at <https://developer.android.com/identity/data/testingbackup>.
 
 ## 13 · Self-review: the Android lines
 
