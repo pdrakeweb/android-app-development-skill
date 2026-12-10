@@ -687,6 +687,10 @@ then end only the processes whose start time and command line match.
 **Symptom (Windows):** Android inside is 98-100% idle, but each `-no-window` emulator uses 1.0 to 1.4 cores, even
 while paused. **Cause:** a bug in the emulator, set off when another headless emulator quits cleanly.
 
+**`stop-emulator.ps1` clears it after every emulator it stops,** so the fix below is for emulators that were stopped
+some other way. If the reset fails, the stop still counts, and the script says so. A project with an older copy of the
+scripts in its `tools/` needs the new `emulator-lib.ps1`.
+
 **Check.** It changes nothing. Run it in PowerShell, as the same user and in the same Windows login session:
 
 ```powershell
@@ -701,10 +705,10 @@ $e = [Threading.EventWaitHandle]::OpenExisting('winsys-qt::sWakeEvent'); $e.Wait
 $e = [Threading.EventWaitHandle]::OpenExisting('winsys-qt::sWakeEvent'); $e.Reset(); $e.Dispose()
 ```
 
-- **It reaches every headless emulator in that login session,** other projects' included. On a shared machine, ask
-  first.
-- **It comes back at the next clean quit.** `stop-emulator.ps1` quits cleanly (`adb emu kill`) and doesn't reset the
-  event, so run the fix after it, or every minute from something already running.
+- **It reaches every headless emulator in that login session,** other projects' included. It only stops the spin: two
+  that had been up for over 30 hours kept running and answering adb.
+- **It comes back at the next clean quit that doesn't go through the script,** a bare `adb emu kill` for example. Run
+  the fix after it, or every minute from something already running.
 - **Reset only after the quitting process has gone.** A reset within microseconds of another emulator's quit could
   leave that one stuck on exit (inferred, never seen).
 - **Closing every headless emulator in the session also clears it** (from the report below).
@@ -713,7 +717,7 @@ $e = [Threading.EventWaitHandle]::OpenExisting('winsys-qt::sWakeEvent'); $e.Rese
 
 - The headless window loop only waits for "quit", on a Windows event with a fixed name and manual reset. All headless
   emulators in a login session therefore share one event.
-- A clean quit signals it and nothing resets it. The others then spin, and so does any started while one is still open.
+- A clean quit signals it, and the emulator never resets it. The others then spin, and so does any started while one is still open.
 - Read in source, in `winsys-headless.cpp` of `platform/external/qemu`: the same code is in the 33, 34, 35.1, 35.6 and
   36.1 release branches and in `emu-main-dev` (December 2026). Updating probably doesn't help (inferred).
 - Also from source: force-killed emulators don't set it off, and windowed ones neither cause it nor suffer from it.
@@ -730,6 +734,12 @@ $e = [Threading.EventWaitHandle]::OpenExisting('winsys-qt::sWakeEvent'); $e.Rese
 | Reset, screen off | 0.06 |
 
 With two emulators on one private event, B used 0.10 cores, 1.05 after A quit cleanly, and 0.12 after a reset.
+
+On the real shared event, a reset took two emulators that had been up for more than 31 and 34 hours from 1.35 and 1.33
+cores to 0.35 and 0.39 (20-second samples). The event was still clear 20 seconds later.
+
+With the script: stopping a third emulator signalled the shared event, the script cleared it 2.7 seconds later, and the
+other two used the same as before (0.39 and 0.43 cores, then 0.43 and 0.42).
 
 **Common advice that didn't fix it (measured).** The spinning thread stayed at 0.91-1.00 cores throughout:
 
@@ -770,8 +780,7 @@ cores, 2 GB of guest RAM.
 **Not tested:**
 
 - emulator versions other than 37.2.13;
-- the reset on the real shared event, or on emulators that have run for days (the tests used private events with the
-  same settings);
+- how emulators behave in the long term after a reset;
 - a reset at the same moment as another emulator's quit;
 - pauses over 2 minutes, app-level discovery or pairing after a pause, or Bluetooth after a pause.
 
