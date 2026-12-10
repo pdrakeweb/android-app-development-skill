@@ -1,6 +1,6 @@
 {
   "name": "android-app-development",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Android specifics for a guided, gated workflow for building native Android apps with Claude Code: Android's interview questions, version pins and breaking changes, toolchain and emulators, permissions, test formats and release. Builds on the app-development plugin, which it requires.",
   "dependencies": [
     {
