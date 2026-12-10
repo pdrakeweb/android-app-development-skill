@@ -3,8 +3,8 @@
 Android overlay for `app-development:parallel-development.md`. Read that first; this file adds only what is Android-specific.
 
 Section numbers below match the general file's, so `§N` means the same section in both; sections with
-nothing Android-specific are left out. The Android parts of the reference implementation (the `ember`
-app) are Gradle, the emulator and the APK; its pipeline scripts are PowerShell and Windows-only.
+nothing Android-specific are left out. The Android parts of the reference implementation
+are Gradle, the emulator and the APK; its pipeline scripts are PowerShell and Windows-only.
 
 **Contents:** [1 · When to use it](#1--when-to-use-it-and-when-not) ·
 [3 · Feature Worker rules](#3--feature-worker-rules) ·
