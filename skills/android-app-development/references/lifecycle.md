@@ -34,6 +34,7 @@ Android overlay for `app-development:lifecycle.md`. Read that first; this file a
 - **Semantic tokens alongside the Material roles.** In the corpus a single `surfaceVariant` was carrying control keys, cards and a progress track, which want opposite things under a high-contrast palette (`design-phase.md` §2).
 - **Skipping the phase** is reasonable for a single-screen utility with stock Material 3 and no semantic colour — propose it and get a yes (the gate rule is in `app-development:lifecycle.md`).
 - **Contrast asserted in a unit test** runs on the JVM (`design-phase.md` §5).
+- **The UI elements are composables in one shared file, with a preview per state,** built as the plan's first slice, before any feature screen (`design-phase.md` §5a).
 
 ## 2 · Phase 2 on Android: the plan
 

@@ -9,6 +9,8 @@ Section numbers match the general file, so `§4` means the same slot in both.
 - [2 · Material's colour roles are not enough on their own](#2--materials-colour-roles-are-not-enough-on-their-own) — the Compose form of the semantic token set
 - [4 · Generating the theme](#4--generating-the-theme) — seed colour to `ColorScheme`
 - [5 · Contrast on Android](#5--contrast-on-android)
+- [5a · The UI elements catalogue in Compose](#5a--the-ui-elements-catalogue-in-compose) — one shared file, a preview per state
+- [5b · Designing each screen change in Compose](#5b--designing-each-screen-change-in-compose) — tokens only, layout logic on the JVM
 - [6 · The design review on Android](#6--the-design-review-on-android) — capture and the Android seat
 - [7 · Turning findings into tests](#7--turning-findings-into-tests) — shrinking the window with adb
 - [8 · Tooling](#8--tooling)
@@ -35,6 +37,16 @@ data class ControlColors(
 
 val LocalControlColors = staticCompositionLocalOf { DarkControls }
 ```
+
+**Where each token goes in Compose**, so the token table and the code have one name for each thing:
+
+| Token | Compose home |
+|---|---|
+| Palette roles, light and dark | The Material `ColorScheme` for each, plus your semantic set (above) |
+| Type roles | `Typography`, read as `MaterialTheme.typography.titleMedium` and so on |
+| Corner radii | `Shapes` |
+| Spacing scale, minimum touch target | An `@Immutable` object or `CompositionLocal` of `Dp` values. The touch target is 48 dp |
+| Card and button treatments | The shared elements (§5a), not each screen |
 
 ---
 
@@ -70,7 +82,38 @@ fun AppTheme(palette: Palette = DefaultPalette, content: @Composable () -> Unit)
 Android's guidance names the AA text pair only, in `sp` rather than points
 (<https://developer.android.com/guide/topics/ui/accessibility/apps>).
 
-The contrast unit test runs on the JVM with no device.
+The contrast unit test runs on the JVM with no device. Point it at the palette objects the theme
+itself uses, not copies of the hex values, so a token change can't skip it. Pair at least body and
+secondary text with the background and the card colour, and `onPrimary` with `primary`, in every
+palette.
+
+---
+
+## 5a · The UI elements catalogue in Compose
+
+- **One shared file of elements,** such as `ui/components/Elements.kt` (split it by kind once it
+  passes a few hundred lines, in one package). The catalogue in `docs/DESIGN_PROCESS.md` names the
+  composable and the file.
+- **Each element styles itself from the theme** (`MaterialTheme.colorScheme`, the semantic local,
+  `MaterialTheme.typography`, `Shapes`, the spacing object). A screen passes it content and callbacks,
+  not colours or sizes.
+- **A `@Preview` for each state the catalogue lists,** light and dark. The previews are the first
+  slice's evidence that the elements exist, and the next screen's quickest look at what is available.
+
+---
+
+## 5b · Designing each screen change in Compose
+
+- **Tokens only in a feature screen:** no `Color(0x…)`, no literal `.sp`, no stray `dp` that the
+  spacing scale already names. One primary `Button` per screen; the rest are tonal, outlined or text
+  buttons.
+- **Keep the layout's pure logic out of the composable:** what counts as now, later and done, the
+  labels, the counts. Write it as `internal` functions in the same file and test them from the
+  module's JVM unit tests (`src/test`), which can see `internal`. A Feature Worker runs those tests
+  and nothing that draws the screen.
+- **A worker can't see the screen.** No emulator, and Android Studio's previews are not something a
+  headless session looks at. So it names the elements it chose and what to look at once it is
+  released (`app-development:design-phase.md`).
 
 ---
 
