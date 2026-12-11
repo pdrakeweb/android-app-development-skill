@@ -9,7 +9,7 @@ Section numbers match the general file, so `§4` means the same slot in both.
 - [2 · Material's colour roles are not enough on their own](#2--materials-colour-roles-are-not-enough-on-their-own) — the Compose form of the semantic token set
 - [4 · Generating the theme](#4--generating-the-theme) — seed colour to `ColorScheme`
 - [5 · Contrast on Android](#5--contrast-on-android)
-- [5a · The UI elements catalogue in Compose](#5a--the-ui-elements-catalogue-in-compose) — one shared file, a preview per state
+- [5a · The UI elements catalogue in Compose](#5a--the-ui-elements-catalogue-in-compose) — one shared file, a preview per state, Material 3 to wrap or build
 - [5b · Designing each screen change in Compose](#5b--designing-each-screen-change-in-compose) — tokens only, layout logic on the JVM
 - [6 · The design review on Android](#6--the-design-review-on-android) — capture and the Android seat
 - [7 · Turning findings into tests](#7--turning-findings-into-tests) — shrinking the window with adb
@@ -99,6 +99,30 @@ palette.
   not colours or sizes.
 - **A `@Preview` for each state the catalogue lists,** light and dark. The previews are the first
   slice's evidence that the elements exist, and the next screen's quickest look at what is available.
+
+### Wrap Material 3, or build
+
+For each group of the suggested set (`app-development:design-phase.md`, the catalogue section), what
+Material 3 already gives you. **Wrap it** in a named element that applies the treatment, so screens call
+the element and never style a raw Material component themselves. **Build** the rest from `Row`,
+`Column`, `Box` and `Canvas`.
+
+| Group | Wrap | Build |
+|---|---|---|
+| **Structure** | `Scaffold`, `TopAppBar`, `Card` / `ElevatedCard` / `OutlinedCard`, `HorizontalDivider`, `NavigationBar`, `ModalBottomSheet`, `AlertDialog` | Hero or next-up card, locked card, section header with hairline and action |
+| **Type and labels** | `Typography` roles: `display*` for the title, `title*` for cards, `label*` for eyebrows, `body*`, `bodySmall` for captions. An accent word is a `SpanStyle` in an `AnnotatedString` | Bullets, banner or notice |
+| **Navigation** | `ListItem` with `trailingContent`, `DropdownMenu`, `PrimaryTabRow`, `SingleChoiceSegmentedButtonRow`, `ExposedDropdownMenuBox` for a jump-to title | |
+| **Input and choice** | `Button`, `FilledTonalButton`, `OutlinedButton`, `TextButton`, `IconButton`, `RadioButton`, `Checkbox`, `Switch`, `FilterChip`, `OutlinedTextField` (its `placeholder` is the greyed example), `ExposedDropdownMenuBox` with an editable field for type-ahead, `Slider`, `DatePicker`, `TimePicker` | Option card, answer tiles, chip frame with select all, rating row. Make each whole row the click target, with `Modifier.selectable` or `toggleable` and the matching `Role` |
+| **Status and progress** | `LinearProgressIndicator`, `CircularProgressIndicator`, `Badge` / `BadgedBox` | Stepper, segmented progress, empty, error and waiting states |
+| **Time and sequence** | `DatePicker` for picking a date | Timeline rail, period strip, a calendar that shows things (not only picks), countdown |
+| **Grouping and density** | `AnimatedVisibility` for the fold | Fold row with a count, a section that folds to a checked row, key and value rows, pill, ownership mark |
+| **Content** | `LazyVerticalGrid` for thumbnails | Message bubble, quote block, media viewer, hidden content with an unlock, placeholder |
+| **Feedback** | `SnackbarHostState.showSnackbar` with `SnackbarDuration.Short` or `Long`, `AlertDialog` for a confirmation that states its cost | What's-new card, permission-refused row with retry |
+
+**Hidden or blurred content:** `Modifier.blur` works only on Android 12 (API 31) and later, and is
+ignored below it. It is also only visual: the text is still in the accessibility tree. So hide content
+by not composing it, or by drawing a placeholder over it with `clearAndSetSemantics`, and use blur only
+as decoration on top.
 
 ---
 
