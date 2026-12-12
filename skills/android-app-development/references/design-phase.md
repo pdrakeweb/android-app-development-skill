@@ -11,6 +11,7 @@ Section numbers match the general file, so `§4` means the same slot in both.
 - [5 · Contrast on Android](#5--contrast-on-android)
 - [5a · The UI elements catalogue in Compose](#5a--the-ui-elements-catalogue-in-compose) — one shared file, a preview per state, Material 3 to wrap or build
 - [5b · Designing each screen change in Compose](#5b--designing-each-screen-change-in-compose) — tokens only, layout logic on the JVM
+- [5c · Pictures, flow openings and halos in Compose](#5c--pictures-flow-openings-and-halos-in-compose) — Canvas from tokens, fades, halos, side effects after the button
 - [6 · The design review on Android](#6--the-design-review-on-android) — capture and the Android seat
 - [7 · Turning findings into tests](#7--turning-findings-into-tests) — shrinking the window with adb
 - [8 · Tooling](#8--tooling)
@@ -138,6 +139,43 @@ as decoration on top.
 - **A worker can't see the screen.** No emulator, and Android Studio's previews are not something a
   headless session looks at. So it names the elements it chose and what to look at once it is
   released (`app-development:design-phase.md`).
+
+---
+
+## 5c · Pictures, flow openings and halos in Compose
+
+- **Draw with `Canvas` or `Modifier.drawWithCache`, taking the colours as a parameter:** a small data
+  class of role colours filled from `MaterialTheme.colorScheme` and the semantic local. The same draw
+  function then gives the full-colour picture and the see-through white one for a hero card, where
+  each role becomes `Color.White.copy(alpha = …)` at its own strength.
+- **Decorative:** a `Canvas` has no semantics of its own, so give it none. Wrap anything else
+  decorative in `Modifier.clearAndSetSemantics {}`.
+- **Fade a picture out toward the text** with an offscreen layer and a gradient mask:
+
+  ```kotlin
+  Modifier
+      .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 0.55f }
+      .drawWithContent {
+          drawContent()
+          drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black)), blendMode = BlendMode.DstIn)
+      }
+  ```
+
+  Add a vertical gradient the same way for the fade toward the bottom.
+- **A halo behind a group:** one `drawBehind` on the group's `Box`, drawing a circle filled with
+  `Brush.radialGradient(listOf(background, background.copy(alpha = 0f)))`, where `background` is the
+  page's own colour. Not one per avatar.
+- **Side effects start from the button, not from composition.** A timer or permission request in a
+  `LaunchedEffect(Unit)` on the flow's first screen still fires as before, and the opening page now
+  sits in front of it. Start them from the button's `onClick`, or key the effect on a "started" state.
+  Ask a permission with `rememberLauncherForActivityResult(RequestPermission())`, launched from that
+  click.
+- **"Does it show" is `internal` pure functions** beside the composable, tested from `src/test` like the
+  rest of the layout logic (§5b).
+- **The logo stays inside the app:** not on a discreet `activity-alias` launcher icon, not as a
+  notification icon, and not in Recents.
+- **Porting to SVG for the mock-ups** is close to one to one: `drawCircle` is `<circle>`, a
+  `Brush.radialGradient` is `<radialGradient>`, a `Path` is `<path>`, and dp become SVG units.
 
 ---
 
