@@ -40,6 +40,10 @@ coordinator:
   `gradle.properties`, the manifest. Touch one only when the feature can't work without it, with
   the smallest edit.
 
+- **Design anything on screen first** (the general rule) holds for Compose screens. The layout's pure
+  logic is `internal` and tested on the JVM, since the worker can't open an emulator to look
+  (`design-phase.md` §5b).
+
 The queue diagram's "fast tests" step is JVM tests on Android.
 
 ---
