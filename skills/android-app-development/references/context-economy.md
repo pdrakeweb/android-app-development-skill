@@ -66,9 +66,27 @@ frames, and the "What went wrong" block. Both print a summary on success. The ho
 of 40 lines or fewer alone, and leaves everything alone when it does not recognise what it was
 given. Put `GRADLE_RAW` anywhere in a command to see that run unfiltered.
 
+### The test wrapper on Android
+
+The general skill's test wrapper (`app-development:context-economy.md` §3), for JVM unit tests:
+
+- **Run both module tasks by name:** `./gradlew :core:test :app:testDebugUnitTest --console=plain -q
+  --continue --max-workers=2`. A bare `testDebugUnitTest` skips a pure-JVM module, and `--continue`
+  lets one module's failures show beside the other's.
+- **Read the JUnit XML:** `core/build/test-results/test/TEST-*.xml` and
+  `app/build/test-results/testDebugUnitTest/TEST-*.xml`. Count `<testcase>`, `<failure>`, `<error>`
+  and `<skipped/>`; the failure's `message` and the first frames of its text under the app's package
+  are what to print.
+- **Check Gradle's exit code before the reports.** When compilation fails, the last run's XML is
+  still there and reads as a pass: report the `e:` lines and exit 2. A `-Module` filter picks one task,
+  and `-Tests` passes `--tests` through.
+- It takes the place of the hook and `qrun.js` for unit tests. Keep those for everything else Gradle
+  prints.
+
 Rules that go in the generated `CLAUDE.md` (the block is in `bootstrapping.md`), in their Android form:
 
 - Never dump a log whole. `adb logcat -d -t 200 *:E`, or a tag or pid filter with a line cap.
+- Run unit tests through the test wrapper, never raw `gradlew test`.
 - Scope the build: one module or one test (`:core:test --tests X`) before a full `check`.
 - After changing either script, plant a compile error and confirm the error line survives. Check for
   the compiler's own `e: ...File.kt:3:38` line: Gradle repeats the file location in its failure
