@@ -10,6 +10,7 @@ owner's feedback on one shipped app. **Default** marks taste, which the project'
 - [1 · Where else to look](#1--where-else-to-look) — the Android places a rename or fix has to reach
 - [3 · Guided flows](#3--guided-flows) — drag to select in a grid
 - [4 · Navigation](#4--navigation) — the bottom bar, swiping between tabs, the overflow menu
+- [4a · Links that open the app](#4a--links-that-open-the-app) — verified App Links, the manifest, checking
 - [5 · Components and hierarchy](#5--components-and-hierarchy) — graphics TalkBack can read
 - [6 · Waiting, failure and status](#6--waiting-failure-and-status) — snackbars, and work that outlives the screen
 - [7 · Settings](#7--settings) — a checkmark has to ask the system
@@ -50,6 +51,48 @@ A rename, removal or restyle (`app-development:product-ux.md` §1) also covers:
   - turn it off on pages with unsaved input or their own sideways gesture;
   - animate a tap and a swipe the same way.
 - **Secondary actions on a detail page go in the overflow menu,** not in a row of buttons.
+
+## 4a · Links that open the app
+
+The method, the fallback page and the free host are in `app-development:product-ux.md` §4a. On Android the link
+is a verified **App Link** (<https://developer.android.com/training/app-links>). **Evidence:** one feature,
+released and checked end to end.
+
+**`/.well-known/assetlinks.json`:**
+
+- One statement per package name, so every `applicationIdSuffix` variant signed with the same key. Relation
+  `delegate_permission/common.handle_all_urls`, and `sha256_cert_fingerprints` of the signing certificate.
+- **With Play App Signing, use the app signing key's SHA-256 from Play Console,** not the upload key's.
+
+**The manifest:**
+
+```xml
+<intent-filter android:autoVerify="true">
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="https" android:host="<host>" android:pathPrefix="/<path>/" />
+</intent-filter>
+```
+
+- **If the launcher uses activity aliases switched on and off** (a discreet icon, §9), put the filter on every
+  alias. A disabled alias receives nothing.
+
+**Handling it:**
+
+- In a `singleTask` activity, handle the link in `onCreate` (when `savedInstanceState == null`) and in
+  `onNewIntent`. Clear `intent.action` once it's handled, so recreating the activity doesn't handle it again.
+- **The fallback page's button** opens the app even when the link isn't verified:
+  `intent://<host>/<path>/<id>#Intent;scheme=https;package=<package>;end`.
+- **The unit test that ties it together** reads the manifest (host and path on every alias), the URL constant,
+  and `assetlinks.json`'s fingerprint, and checks them against the signing record.
+
+**Check it:**
+
+- Google's Digital Asset Links API lists the package and fingerprint:
+  `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://<host>&relation=delegate_permission/common.handle_all_urls`.
+- On a device, `adb shell pm get-app-links <package>` shows the domain as `verified`.
+  `adb shell pm verify-app-links --re-verify <package>` checks again.
 
 ## 5 · Components and hierarchy
 
