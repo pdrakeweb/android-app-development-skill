@@ -33,15 +33,23 @@ coordinator:
 
 ## 3 · Feature Worker rules
 
-- **Fast JVM unit tests only.** Name every test task, including pure-JVM modules (§13). No emulator,
-  no instrumented tests, no release builds, no test that spends API credit. The emulator and release
-  checks belong to the coordinator; paid tests stay with the owner.
+- **Fast JVM unit tests first.** Name every test task, including pure-JVM modules (§13). No release
+  builds, no test that spends API credit. The full journey and release checks belong to the coordinator;
+  paid tests stay with the owner.
+- **A worker's own emulators** (the general rule) come from a script such as
+  `worker-emu.ps1 start|stop|list [-Count 2]`:
+  - console ports in a range kept for workers, apart from the coordinator's (the reference implementation
+    uses 5560 to 5574), with six emulators at most across all workers;
+  - one AVD per port, wiped on every start, and headless (`-no-window`);
+  - an owner record per emulator holding the worktree, so `stop` ends only its own;
+  - every `adb` call passes `-s emulator-<port>`;
+  - the CPU placement and priority from `windows-toolchain-and-emulators.md`, like the coordinator's.
 - **Keep edits to shared files minimal:** the version catalog, root and app build files, settings,
   `gradle.properties`, the manifest. Touch one only when the feature can't work without it, with
   the smallest edit.
 
 - **Design anything on screen first** (the general rule) holds for Compose screens. The layout's pure
-  logic is `internal` and tested on the JVM, since the worker can't open an emulator to look
+  logic is `internal` and tested on the JVM, so a worker without an emulator can still check it
   (`design-phase.md` §5b).
 
 The queue diagram's "fast tests" step is JVM tests on Android.
