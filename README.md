@@ -46,6 +46,7 @@ wins.** Install this one *alongside* them, not instead of them.
 | `references/releasing.md` | Overlay: `versionCode` and `versionName`, signing in CI, a tag-triggered APK build, repo hygiene for Gradle |
 | `references/parallel-development.md` | Overlay: what an Android release coordinator also owns: the emulator, Gradle, the signed build |
 | `references/context-economy.md` | Overlay: deny globs for Gradle intermediates, filtering Gradle output, `qrun` |
+| `references/device-sync.md` | Overlay: the Keystore key, NSD and the multicast lock, Nearby Connections permissions by API level, SAF folder writes, sharing the sync file on every launcher alias, WorkManager, the unlock broadcast on Android 14 |
 | `scripts/` | Deterministic checks — preflight, install verification, artifact inspection, emulator start/stop/fit — and `qrun.js`, a wrapper that prints only what failed |
 | `hooks/` | PostToolUse hooks (never blocking): advisory guardrails, and a filter that cuts Gradle output to failures and a summary |
 

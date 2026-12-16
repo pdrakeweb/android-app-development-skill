@@ -98,10 +98,11 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 | Specifying permissions, local storage, downloads, or cloud backup/sync; sending user data to a user-configured server; on-device AI | `references/permissions-storage-cloud.md` |
 | What the coordinator owns on an Android build machine: the emulator, Gradle, the signed build | `references/parallel-development.md` |
 | Gradle output filtering, `qrun`, build-intermediate deny globs | `references/context-economy.md` |
+| Sync between a group's own devices on Android: the Keystore key, NSD and the multicast lock, Nearby Connections permissions, the Storage Access Framework, sharing the sync file, WorkManager, the Android 14 unlock broadcast | `references/device-sync.md` |
 
 **The general skill's references** (read through `app-development`; the process is the same on every platform):
 `user-calibration.md`, `intake-interview.md`, `design-phase.md`, `product-ux.md`, `ai-features.md`, `lifecycle.md`, `testing-and-bugs.md`,
-`releasing.md`, `subagent-delegation.md`, `parallel-development.md`, `context-economy.md`.
+`releasing.md`, `subagent-delegation.md`, `parallel-development.md`, `context-economy.md`, `engagement.md`, `device-sync.md`.
 
 ## House rules worth stating explicitly
 
