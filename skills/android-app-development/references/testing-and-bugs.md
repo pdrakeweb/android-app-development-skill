@@ -114,6 +114,7 @@ Robolectric's SQLite is the real engine: triggers, `RAISE(ABORT, ...)`, `juliand
 | WorkManager scheduling, with `work-testing` | Storage semantics: app-specific external storage has no hard links |
 | Pure logic, simulations | Play services, sign-in, autofill, anything a person sees |
 
+- **Keep anything a worker runs in a loop out of the app module.** A JVM test in `:app` compiles the Android app first; after a change to a pure-Kotlin module that is minutes, not seconds. A check that only builds text (a request, a prompt, a report) belongs in the pure module's tests. **Why:** a dry run that printed a prompt took 33 seconds when nothing had changed and up to 9 minutes after a `core` edit, because it lived in `:app`.
 - Robolectric tests are JUnit 4. A contract suite that must run there and under JUnit 5 carries no annotations: plain methods that throw `AssertionError`, plus a name-to-check map each framework wraps.
 - **Untested, say so:** Android 8.0 and 8.1 ship an old Bouncy Castle under `org.bouncycastle`. Run a bundled crypto provider on the lowest supported API before claiming it.
 
