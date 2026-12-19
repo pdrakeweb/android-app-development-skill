@@ -118,7 +118,7 @@ the element and never style a raw Material component themselves. **Build** the r
 | **Time and sequence** | `DatePicker` for picking a date | Timeline rail, period strip, a calendar that shows things (not only picks), countdown |
 | **Grouping and density** | `AnimatedVisibility` for the fold | Fold row with a count, a section that folds to a checked row, key and value rows, pill, ownership mark |
 | **Content** | `LazyVerticalGrid` for thumbnails | Message bubble, quote block, media viewer, hidden content with an unlock, placeholder |
-| **Feedback** | `SnackbarHostState.showSnackbar` with `SnackbarDuration.Short` or `Long`, `AlertDialog` for a confirmation that states its cost | What's-new card, permission-refused row with retry |
+| **Feedback** | A status line or icon in the screen's own state; where a pop-up is unavoidable, `showSnackbar(message, withDismissAction = true)` through the `Scaffold`'s `snackbarHost` (`product-ux.md` §6); `AlertDialog` for a confirmation that states its cost | What's-new card, permission-refused row with retry |
 
 **Hidden or blurred content:** `Modifier.blur` works only on Android 12 (API 31) and later, and is
 ignored below it. It is also only visual: the text is still in the accessibility tree. So hide content
