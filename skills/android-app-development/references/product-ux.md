@@ -126,13 +126,17 @@ an error is text next to the control that failed. Anything the person must act o
     val allowed = setOf<String>() // paths under src/main, each with a reason in a comment
     val hits = File("src/main").walk()
         .filter { it.extension == "kt" }
-        .filter { f -> f.readText().let { "showSnackbar(" in it || "Toast.makeText(" in it } }
+        .filter { f -> f.readText().let { t -> listOf("SnackbarHostState", "showSnackbar(", "Toast.makeText(").any { it in t } } }
         .map { it.relativeTo(File("src/main")).invariantSeparatorsPath }
         .filterNot { it in allowed }
         .toList()
     check(hits.isEmpty()) { "Pop-up messages outside the allow-list: $hits" }
 }
 ```
+
+**In one app** about 45 snackbar calls came out. Errors became one shared composable: a line under the control that
+failed, or one line per page above the bottom button and the `NavigationBar`. A test like the one above fails if
+`SnackbarHostState` or `showSnackbar` returns.
 
 **Work that outlives the screen:**
 
