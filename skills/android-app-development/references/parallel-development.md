@@ -114,6 +114,13 @@ The central checks, in their Android form (the general table has the generic row
 
 - **Check the APK's `versionName` and `versionCode` first** (`aapt2 dump badging`), and the uploaded
   size after. A mislabelled build can't be diagnosed later (`releasing.md` §1).
+- **Verify a release-signed APK before it leaves the machine:** the package id, `versionCode` and
+  `versionName` from `aapt2 dump badging`, and the signer from `apksigner verify --print-certs`. Compare
+  the signer's SHA-256 with the last release's. A different key can't install over what's on the phone.
+- **Fit a test build under the upload tool's size limit by trimming the test variant only.** One cloud
+  connector's limit was about 7.5 MB. Keeping only English library strings, dropping native code for
+  ABIs no test device uses, and leaving out an SDK's bundled GraalVM native-image config took one build
+  from 7.8 MB to 7.0 MB, and it uploaded. Leave release builds as they are.
 - **Pass a file reference, not the content:** a 6 MB APK would otherwise have to pass through the
   model. And the folder rule: whoever installs from a phone should see one APK, the right one.
 

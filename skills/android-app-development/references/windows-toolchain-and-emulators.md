@@ -582,6 +582,10 @@ Watch-specific false alarms:
 
 - **`/tmp` in Git Bash is not a path a native program can open.** Use `$TEMP` or the project.
 
+- **Quote Gradle `-P` properties in PowerShell:** `.\gradlew assembleRelease '-Pname.sub=1'`.
+  Unquoted, PowerShell splits the argument at the dot, and Gradle reports
+  `Task '.sub=1' not found`.
+
 ---
 
 ## 7 · Emulator networking limitations (know these before you debug the wrong thing)
