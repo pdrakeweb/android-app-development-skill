@@ -12,7 +12,7 @@ owner's feedback on one shipped app. **Default** marks taste, which the project'
 - [4 · Navigation](#4--navigation) — the bottom bar, swiping between tabs, the overflow menu
 - [4a · Links that open the app](#4a--links-that-open-the-app) — verified App Links, the manifest, checking
 - [5 · Components and hierarchy](#5--components-and-hierarchy) — graphics TalkBack can read
-- [6 · Waiting, failure and status](#6--waiting-failure-and-status) — snackbars, and work that outlives the screen
+- [6 · Waiting, failure and status](#6--waiting-failure-and-status) — no pop-up messages, and work that outlives the screen
 - [7 · Settings](#7--settings) — a checkmark has to ask the system
 - [8 · Two phones](#8--two-phones)
 - [9 · Privacy people can see](#9--privacy-people-can-see) — screenshots, Recents, clipboard, app lock, launcher alias
@@ -107,8 +107,36 @@ a `Canvas` has no accessibility information of its own.
 
 ## 6 · Waiting, failure and status
 
-**Success is a snackbar, not a dialog.** Keep it to one line, and show longer ones for longer. Anything the person
-must act on stays on the page: a snackbar disappears.
+**No pop-up messages by default** (`app-development:product-ux.md` §6). Success shows in the screen's own state;
+an error is text next to the control that failed. Anything the person must act on stays on the page.
+
+- **Never a `Toast`.** It can't be dismissed, and for an app targeting Android 11 or later `setGravity` does nothing
+  on a text toast, so it can't be moved off the navigation
+  (<https://developer.android.com/reference/android/widget/Toast#setGravity(int,%20int,%20int)>).
+- **A snackbar only where it is unavoidable, or asked for:**
+  - **Give it a close button:** `showSnackbar(message, withDismissAction = true)`.
+  - **One `SnackbarHost`, passed as `snackbarHost` to the `Scaffold` that owns the bottom bar and the floating
+    action button.** Material 3's `Scaffold` lays it out above both. A host drawn in a `Box`, or in an inner
+    `Scaffold` that doesn't know about the bar, covers the bar until it times out.
+  - **On a wide screen with a navigation rail,** keep it in the content pane, not across the rail.
+- **Pin it with a source test** in the app module's JVM tests. A test's working directory is the module:
+
+```kotlin
+@Test fun noPopUpMessagesOutsideTheAllowList() {
+    val allowed = setOf<String>() // paths under src/main, each with a reason in a comment
+    val hits = File("src/main").walk()
+        .filter { it.extension == "kt" }
+        .filter { f -> f.readText().let { t -> listOf("SnackbarHostState", "showSnackbar(", "Toast.makeText(").any { it in t } } }
+        .map { it.relativeTo(File("src/main")).invariantSeparatorsPath }
+        .filterNot { it in allowed }
+        .toList()
+    check(hits.isEmpty()) { "Pop-up messages outside the allow-list: $hits" }
+}
+```
+
+**In one app** about 45 snackbar calls came out. Errors became one shared composable: a line under the control that
+failed, or one line per page above the bottom button and the `NavigationBar`. A test like the one above fails if
+`SnackbarHostState` or `showSnackbar` returns.
 
 **Work that outlives the screen:**
 
@@ -249,3 +277,5 @@ Add these to `app-development:product-ux.md` §13:
    (<https://developer.android.com/reference/java/util/regex/Pattern>).
 7. Were permission refusals, blocked notifications and the launcher alias checked on a device?
 8. Did a file received through the share sheet, and one received while the app was locked, import on a device?
+9. Is there no `Toast`, and is every snackbar dismissible (`withDismissAction`), hosted by the `Scaffold` that owns the
+   bottom bar, and clear of a navigation rail (§6)?
