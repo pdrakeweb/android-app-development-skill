@@ -123,9 +123,14 @@ piping `gradlew` directly at the prompt, Windows PowerShell 5.1, macOS and Linux
   $p = Start-Process -FilePath .\gradlew.bat -ArgumentList $gradleArgs -NoNewWindow -PassThru `
         -RedirectStandardOutput $log -RedirectStandardError "$log.err"
   $null = $p.Handle   # read it once, or ExitCode stays empty
-  if (-not $p.WaitForExit($limitMs)) { Stop-Process -Id $p.Id -Force; exit 124 }
+  if (-not $p.WaitForExit($limitMs)) { try { $p.Kill($true) } catch { }; exit 124 }
   exit $p.ExitCode
   ```
+
+  **`$p.Kill($true)` stops the process and its children** (PowerShell 7; not in Windows PowerShell 5.1).
+  `Stop-Process -Id $p.Id` would stop only the `cmd.exe` running `gradlew.bat`, and the Java process it
+  started would keep building after the script returned 124. A daemon this run started may be stopped with
+  it, which is fine for a private one.
 
   **Never `Start-Process -Wait`:** it waits for the process and its descendants
   (<https://learn.microsoft.com/powershell/module/microsoft.powershell.management/start-process>), so the
