@@ -87,10 +87,21 @@ The general skill's test wrapper (`app-development:context-economy.md` §3), for
 
 The general rule is `app-development:context-economy.md` §3 ("A build that looks busy but has hung"). On
 Android it is the Gradle daemon. A run that finds no compatible daemon starts one
-(<https://docs.gradle.org/current/userguide/gradle_daemon.html>), and on Windows that daemon inherited the
-caller's output handle and outlived the run. **Measured** (PowerShell 7, Gradle 9.6, Windows): piped, with
-a fresh daemon, the old scripts hung every time (2 of 2 in a minimal script, then once each with the two
-real scripts). With the fix below they always finished, in 14 to 26 s.
+(<https://docs.gradle.org/current/userguide/gradle_daemon.html>).
+
+**Measured** on Windows with Gradle 9.6, a fresh private daemon each run:
+
+| How Gradle was run | Result |
+|---|---|
+| A PowerShell 7 script running `& .\gradlew.bat ... *> $log`, its own output piped | Hung every time (2 of 2 in a minimal script, then once each with two real scripts) |
+| The same scripts with the fix below | Finished every time, in 14 to 26 s |
+| `gradlew ... \| tail` from Git Bash (`gradlew.bat` twice, the sh `gradlew` once) | 3 of 3 finished, in 23 to 24 s |
+| `qrun.js` (Node 24), piped into `tail` twice and not piped twice | 4 of 4 finished, in 23 to 24 s |
+
+The likely reason, not proven: Gradle doesn't pass its own standard handles to the daemon, but the
+wrapper's outer pipe is an extra inheritable handle it doesn't know about, and that one gets through. Node
+seems to avoid it by not letting children inherit its own standard handles. **Not tested:** PowerShell
+piping `gradlew` directly at the prompt, Windows PowerShell 5.1, macOS and Linux.
 
 - **In a PowerShell wrapper, stop children inheriting its output** before it starts Gradle, and keep the
   redirect to a log file:
@@ -104,7 +115,7 @@ real scripts). With the fix below they always finished, in 14 to 26 s.
   ```
 
   `-11` and `-12` are standard output and standard error; `1` is the inherit flag. The closing `"@` must
-  start its line. **Untested on macOS and Linux:** claim nothing either way.
+  start its line.
 - **A time limit for an unattended caller:** start the process with both streams redirected to files, and
   wait for that process only.
 
@@ -124,14 +135,15 @@ real scripts). With the fix below they always finished, in 14 to 26 s.
 - **To test for the hang without disturbing the shared daemon,** give the run its own heap, which makes
   Gradle start a daemon of its own (changed JVM arguments are a different daemon, per the page above):
   `GRADLE_OPTS=-Dorg.gradle.jvmargs=-Xmx1613m`. Put a time limit on it, and stop that daemon afterwards.
-- **`qrun.js` waits for its pipes to close,** so it may hang the same way when Gradle starts a fresh
-  daemon. **Not yet tested.** Until it is, give its unattended callers the time limit above.
+- **`qrun.js` didn't hang** in the tests above, piped or not: use it, or the test wrapper with the fix,
+  rather than a pipe.
 
 Rules that go in the generated `CLAUDE.md` (the block is in `bootstrapping.md`), in their Android form:
 
 - Never dump a log whole. `adb logcat -d -t 200 *:E`, or a tag or pid filter with a line cap.
 - Run unit tests through the test wrapper, never raw `gradlew test`.
-- Never pipe `gradlew` into `tail`, `head` or `grep`: a fresh daemon can hold the pipe open after the run.
+- Never pipe `gradlew` into `tail`, `head` or `grep`: the pipe hides Gradle's exit code, and a PowerShell wrapper that
+  logs to a file can hang on a fresh daemon (above).
 - Scope the build: one module or one test (`:core:test --tests X`) before a full `check`.
 - After changing either script, plant a compile error and confirm the error line survives. Check for
   the compiler's own `e: ...File.kt:3:38` line: Gradle repeats the file location in its failure
