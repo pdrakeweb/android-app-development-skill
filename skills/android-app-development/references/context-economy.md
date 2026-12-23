@@ -83,10 +83,72 @@ The general skill's test wrapper (`app-development:context-economy.md` §3), for
 - It takes the place of the hook and `qrun.js` for unit tests. Keep those for everything else Gradle
   prints.
 
+### A Gradle run that hangs after it has finished
+
+The general rule is `app-development:context-economy.md` §3 ("A build that looks busy but has hung"). On
+Android it is the Gradle daemon. A run that finds no compatible daemon starts one
+(<https://docs.gradle.org/current/userguide/gradle_daemon.html>).
+
+**Measured** on Windows with Gradle 9.6, a fresh private daemon each run:
+
+| How Gradle was run | Result |
+|---|---|
+| A PowerShell 7 script running `& .\gradlew.bat ... *> $log`, its own output piped | Hung every time (2 of 2 in a minimal script, then once each with two real scripts) |
+| The same scripts with the fix below | Finished every time, in 14 to 26 s |
+| `gradlew ... \| tail` from Git Bash (`gradlew.bat` twice, the sh `gradlew` once) | 3 of 3 finished, in 23 to 24 s |
+| `qrun.js` (Node 24), piped into `tail` twice and not piped twice | 4 of 4 finished, in 23 to 24 s |
+
+The likely reason, not proven: Gradle doesn't pass its own standard handles to the daemon, but the
+wrapper's outer pipe is an extra inheritable handle it doesn't know about, and that one gets through. Node
+seems to avoid it by not letting children inherit its own standard handles. **Not tested:** PowerShell
+piping `gradlew` directly at the prompt, Windows PowerShell 5.1, macOS and Linux.
+
+- **In a PowerShell wrapper, stop children inheriting its output** before it starts Gradle, and keep the
+  redirect to a log file:
+
+  ```powershell
+  $std = Add-Type -PassThru -Namespace Build -Name Std -MemberDefinition @"
+  [DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int n);
+  [DllImport("kernel32.dll")] public static extern bool SetHandleInformation(IntPtr h, uint mask, uint flags);
+  "@
+  foreach ($n in -11, -12) { [void]$std::SetHandleInformation($std::GetStdHandle($n), 1, 0) }
+  ```
+
+  `-11` and `-12` are standard output and standard error; `1` is the inherit flag. The closing `"@` must
+  start its line.
+- **A time limit for an unattended caller:** start the process with both streams redirected to files, and
+  wait for that process only.
+
+  ```powershell
+  $p = Start-Process -FilePath .\gradlew.bat -ArgumentList $gradleArgs -NoNewWindow -PassThru `
+        -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+  $null = $p.Handle   # read it once, or ExitCode stays empty
+  if (-not $p.WaitForExit($limitMs)) { try { $p.Kill($true) } catch { }; exit 124 }
+  exit $p.ExitCode
+  ```
+
+  **`$p.Kill($true)` stops the process and its children** (PowerShell 7; not in Windows PowerShell 5.1).
+  `Stop-Process -Id $p.Id` would stop only the `cmd.exe` running `gradlew.bat`, and the Java process it
+  started would keep building after the script returned 124. A daemon this run started may be stopped with
+  it, which is fine for a private one.
+
+  **Never `Start-Process -Wait`:** it waits for the process and its descendants
+  (<https://learn.microsoft.com/powershell/module/microsoft.powershell.management/start-process>), so the
+  daemon would hold it.
+- **`gradlew --stop` stops every daemon of that Gradle version,** other sessions' included (the daemon page
+  above). Stop only the one you started, by its process id.
+- **To test for the hang without disturbing the shared daemon,** give the run its own heap, which makes
+  Gradle start a daemon of its own (changed JVM arguments are a different daemon, per the page above):
+  `GRADLE_OPTS=-Dorg.gradle.jvmargs=-Xmx1613m`. Put a time limit on it, and stop that daemon afterwards.
+- **`qrun.js` didn't hang** in the tests above, piped or not: use it, or the test wrapper with the fix,
+  rather than a pipe.
+
 Rules that go in the generated `CLAUDE.md` (the block is in `bootstrapping.md`), in their Android form:
 
 - Never dump a log whole. `adb logcat -d -t 200 *:E`, or a tag or pid filter with a line cap.
 - Run unit tests through the test wrapper, never raw `gradlew test`.
+- Never pipe `gradlew` into `tail`, `head` or `grep`: the pipe hides Gradle's exit code, and a PowerShell wrapper that
+  logs to a file can hang on a fresh daemon (above).
 - Scope the build: one module or one test (`:core:test --tests X`) before a full `check`.
 - After changing either script, plant a compile error and confirm the error line survives. Check for
   the compiler's own `e: ...File.kt:3:38` line: Gradle repeats the file location in its failure
