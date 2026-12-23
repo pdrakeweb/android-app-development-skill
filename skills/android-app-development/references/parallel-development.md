@@ -96,6 +96,13 @@ The central checks, in their Android form (the general table has the generic row
 - **`adb uninstall` the app from the pipeline's emulator before installing.** A debug build left there is
   signed with another key, so the release APK fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Name the
   emulator with `-s`: uninstalling deletes the app's data.
+- **`adb shell pidof <package>` prints nothing when the app isn't running.** In PowerShell that is `$null`,
+  and `.Trim()` on it ends the script before it can report the failure. Quote it:
+  `$appPid = "$(& $adb -s $serial shell pidof $package)".Trim()`, and treat an empty result as "not running".
+- **Workers' emulators can starve the pipeline's.** In one release, with two of them running, the smoke
+  test's emulator showed system ANRs, `monkey` injected 0 events and the app never launched. The retry
+  passed; the CPU wasn't measured. Treat system ANRs as infrastructure (exit 2), and stop a finished
+  worker's emulators before the retry.
 
 ---
 
