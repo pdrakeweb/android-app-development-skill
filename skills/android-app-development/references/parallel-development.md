@@ -44,8 +44,9 @@ coordinator:
   - an owner record per emulator holding the worktree, so `stop` ends only its own;
   - every `adb` call passes `-s emulator-<port>`;
   - started by `start-emulator.ps1`, like the coordinator's. It counts every running emulator, sizes the
-    cores and refuses with exit 5 when no more fit (`windows-toolchain-and-emulators.md` §4). That is the
-    limit across workers: wait and try again, don't pass `-Cpus` to get past it.
+    cores, and says when there is no room (`windows-toolchain-and-emulators.md` §4). One emulator always
+    starts, slowly if it must. A pair that doesn't fit exits 5: run them in turn, or add `-BothAtOnce` if
+    the test is about two devices talking to each other. Don't pass `-Cpus` to get past it.
 - **Keep edits to shared files minimal:** the version catalog, root and app build files, settings,
   `gradle.properties`, the manifest. Touch one only when the feature can't work without it, with
   the smallest edit.
@@ -84,7 +85,8 @@ The queue diagram's "fast tests" step is JVM tests on Android.
   encryption, keystore or signing code and config.
 - **A test needs one emulator per device in its flow:** two for pairing and sync, one for everything else.
   Test two Android versions one after the other on one emulator's worth of cores. Pass `-Emulators 2` on
-  the first start, so that cores for both are found or refused before anything runs.
+  the first start, so that cores for both are found or refused before anything runs, and `-BothAtOnce` for
+  a pairing or sync test that has to run even on a full machine.
 - **Progress** is a new step in the script's log, or a changed `uiautomator dump`. A system ANR, or a boot
   that is slow but moving, points at a starved machine: exit 2.
 

@@ -5,7 +5,8 @@
 # This one:
 #   1. stops emulators that were left behind, and reports the others (see stop-emulator.ps1);
 #   2. gives it cores sized from how many emulators have to run and how many cores there are, always
-#      leaving the lowest-numbered ones to people's apps, and refuses if that does not fit;
+#      leaving the lowest-numbered ones to people's apps. If that does not fit, a job of one shares
+#      the emulators' cores, a job of two needs -BothAtOnce, and a job of three or more is refused;
 #      starts it there at low priority, reads both back from emulator.exe and its qemu-system
 #      child, and stops the emulator if they did not take;
 #   3. records who started it, and leaves a small watcher that stops it when its session is
@@ -15,10 +16,13 @@
 #
 # Usage:  powershell -NoProfile -ExecutionPolicy Bypass -File start-emulator.ps1 -Avd Pixel10Test -Port 5554
 #             [-Headless] [-Extra "-no-audio -no-snapshot-load"] [-TimeoutSec 600]
-#             [-Emulators 2] [-Cpus 4-7] [-Priority BelowNormal|Idle] [-OwnerPid <pid>] [-Adopt]
+#             [-Emulators 2 [-BothAtOnce]] [-Cpus 4-7] [-Priority BelowNormal|Idle] [-OwnerPid <pid>] [-Adopt]
 #
 #   -Emulators how many this job runs at once, this one included. Say it on the first start, so it
 #              is sized, or refused, for all of them. Those already running are counted anyway.
+#   -BothAtOnce  only for a test of two devices talking to each other, never for convenience: start
+#              both even if they do not fit, on as many of people's cores as are missing. Say it on
+#              the first start; it holds for the second.
 #   -Cpus      default: ANDROID_EMULATOR_CPUS, else this machine's profile, else sized (above).
 #   -OwnerPid  for a script outside Claude Code: the process whose end means the emulator is free.
 #   -Adopt     take over one already running on -Port. Only after its owner or the person agrees.
@@ -26,7 +30,7 @@
 # Stop it with stop-emulator.ps1 -Port <port>, in a finally.
 # Exit code: 0 booted (and on screen), 1 window not on screen, 2 not booted or no window,
 #            3 setup, or the port is someone else's, 4 low priority did not take,
-#            5 it does not fit beside those already running: wait for one to stop, then try again.
+#            5 two or more do not fit beside those already running. A job of one never gets this.
 # After 4, or 2 for not booting, the emulator has been stopped.
 # Windows only. Keep this file ASCII-only (Windows PowerShell 5.1).
 
@@ -37,6 +41,7 @@ param(
     [int]$TimeoutSec = 600,
     [switch]$Headless,
     [ValidateRange(1, 16)][int]$Emulators = 1,
+    [switch]$BothAtOnce,
     [string]$Cpus = "",
     [ValidateSet("BelowNormal", "Idle")][string]$Priority = "BelowNormal",
     [int]$OwnerPid = 0,
@@ -51,6 +56,7 @@ foreach ($f in $EmulatorExe, $Adb, $fit, $stop) { if (-not (Test-Path $f)) { "Mi
 if ($Port % 2 -or $Port -lt 5554 -or $Port -gt 5584) { "Use an even port from 5554 to 5584: adb finds emulators again by scanning only those."; exit 3 }
 if (-not (& $EmulatorExe -list-avds | Where-Object { $_.Trim() -eq $Avd })) { "No AVD named '$Avd'."; exit 3 }
 if ($Extra -match '(^|\s)-no-window\b') { $Headless = $true; $Extra = $Extra -replace '(^|\s)-no-window\b', '' }
+if ($BothAtOnce -and $Emulators -lt 2) { $Emulators = 2 }
 $me = Get-Me $OwnerPid
 
 # An emulator launched while the adb daemon is down never registers with it. Start the daemon before
@@ -69,18 +75,24 @@ function Stop-AndExit($emulator, [string]$reason, [int]$code) {
 # One start at a time from counting the emulators to this one being counted, or two sessions starting
 # together would each size for themselves alone. Released when the block ends, whichever way it does.
 $turn = New-Object Threading.Mutex $false, "android-emulator-start"
-try { if (-not $turn.WaitOne(180000)) { "Another emulator start has held the queue for 3 minutes. Try again."; exit 5 } } catch [Threading.AbandonedMutexException] { "The last start ended early; carrying on." }
+$held = $true
+try { $held = $turn.WaitOne(180000); if (-not $held) { "Another emulator start has held the queue for 3 minutes; carrying on without a turn." } } catch [Threading.AbandonedMutexException] { "The last start ended early; carrying on." }
 try {
     $e = Get-LiveEmulators | Where-Object { $_.Port -eq $Port } | Sort-Object { -not (Test-OwnsPort $_) } | Select-Object -First 1
     if (-not $e -and (Get-NetTCPConnection -State Listen -LocalPort $Port, ($Port + 1) -ErrorAction SilentlyContinue)) { "Port $Port or $($Port + 1) is in use by another program. Choose another."; exit 3 }
     $need = Get-EmulatorNeed @(Get-LiveEmulators) $me $Port $Emulators
-    try { $cores = Get-EmulatorCpus $Cpus $need.Total } catch { "Cannot choose cores: $($_.Exception.Message)"; exit 3 }
+    $both = [bool]$BothAtOnce -or $need.BothAtOnce
+    try { $cores = Get-EmulatorCpus $Cpus $need.Total $need.Job $both $need.Agreed } catch { "Cannot choose cores: $($_.Exception.Message)"; exit 3 }
     if ($cores.Refuse -and -not $e) {
         "DOES NOT FIT: $($cores.Problem) Running now: $($need.Others) of other sessions, $($need.Mine) of this one."
-        "Not started. Run fewer at once and the rest in turn, or wait for one to stop."
+        if ($need.Job -eq 2) {
+            "Not started. Run the two one after the other, or wait for one to stop."
+            "Only if this test is about two devices talking to each other: -BothAtOnce starts both anyway, on people's cores too."
+        } else { "Not started. Run fewer at once and the rest in turn, or wait for one to stop. -BothAtOnce covers two, not $($need.Job)." }
         exit 5
     }
-    if ($cores.Problem) { "TIGHT: $($cores.Problem) Expect it to be slow, and do not blame the app for a timeout." }
+    if ($cores.Problem) { "TIGHT: $($cores.Problem) Running now: $($need.Others) of other sessions, $($need.Mine) of this one. Expect it to be slow, and do not blame the app for a timeout." }
+    if ($cores.Borrowed) { "BORROWED from people's apps: CPUs $(Format-Cpus $cores.Borrowed), at $Priority so those apps still come first." }
     if ($e) {
         $record = Get-LiveRecord $e
         if ($e.Avd -ne $Avd) { "Port $Port is in use by '$($e.Avd)'. Choose another."; exit 3 }
@@ -126,12 +138,12 @@ try {
         }
     }
 
-    Save-Record $e $me $cores $Priority
-} finally { $turn.ReleaseMutex(); $turn.Dispose() }
+    Save-Record $e $me $cores $Priority $need.Job $both
+} finally { if ($held) { $turn.ReleaseMutex() }; $turn.Dispose() }
 $ids = @($e.Qemu, $e.Launcher | Where-Object { $_ })
 $bad = @(Set-BackgroundPolicy $ids $cores.Mask $Priority)
 if ($bad) { Stop-AndExit $e "Low priority did not take: $($bad -join '; ')." 4 }
-"On CPUs $($cores.Cpus) (from $($cores.Source)) at $Priority, read back from $($ids.Count) processes."
+"On CPUs $(Format-Cpus ($cores.Cpus -split ',' | ForEach-Object { [int]$_ })) (from $($cores.Source)) at $Priority, read back from $($ids.Count) processes."
 
 # One watcher per emulator, at normal priority: it sleeps, and an adb daemon it starts must not be slow.
 $watch = "-Watch -Port $Port -QemuPid $($e.Qemu) "

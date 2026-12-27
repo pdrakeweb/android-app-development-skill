@@ -379,7 +379,7 @@ days earlier, by sessions that were gone.
 
 | It does | Why |
 |---|---|
-| Counts the emulators already running, and refuses one that doesn't fit | Emulators squeezed onto the same few cores starve each other, and the tests fail for no fault of the app |
+| Counts the emulators already running, and says when there is no room for more | Emulators squeezed onto the same few cores starve each other, and the tests fail for no fault of the app |
 | Puts `emulator.exe` **and** its `qemu-system-*` child on their cores at `BelowNormal`, reads both back, and stops the emulator if that didn't take | The child does the work, and appears a moment after the launcher. A pin nobody checks fails silently |
 | Records who started it, in `~/.android/emulator-owners/` | A later session can tell "in use" from "left behind" |
 | Stops emulators left behind before starting another, and reports the rest | See §8 |
@@ -399,23 +399,34 @@ days earlier, by sessions that were gone.
    - **Supply:** the lowest-numbered third of the CPUs always stays with people's apps: at least 4, but
      never more than half of the machine. Emulators get whole cores from the top down, as many as needed.
 
-| Logical CPUs | Left to people | One emulator | Two | Four | Room for |
-|---|---|---|---|---|---|
-| 4 | 0-1 | 2-3, slowly | no | no | none at full speed |
-| 8 | 0-3 | 4-7 | no | no | 1 |
-| 12 | 0-3 | 8-11 | 4-11 | no | 2 |
-| 16 | 0-5 | 12-15 | 8-15 | no | 2 |
-| 24 | 0-7 | 20-23 | 16-23 | 8-23 | 4 |
-| 32 | 0-11 | 28-31 | 24-31 | 16-31 | 5 |
-| 64 | 0-21 | 60-63 | 56-63 | 48-63 | 10 |
+| Logical CPUs | Left to people | One emulator | Two | Room for | One more when full | Two more when full, `-BothAtOnce` |
+|---|---|---|---|---|---|---|
+| 4 | 0-1 | 2-3, slowly | `-BothAtOnce`: 0-3 | none at full speed | 2-3 | 0-3 |
+| 8 | 0-3 | 4-7 | `-BothAtOnce`: 0-7 | 1 | 4-7 | 0-7 |
+| 12 | 0-3 | 8-11 | 4-11 | 2 | 4-11 | 0-11 |
+| 16 | 0-5 | 12-15 | 8-15 | 2 | 6-15 | 0-15 |
+| 24 | 0-7 | 20-23 | 16-23 | 4 | 8-23 | 0-23 |
+| 32 | 0-11 | 28-31 | 24-31 | 5 | 12-31 | 4-31 |
+| 64 | 0-21 | 60-63 | 56-63 | 10 | 22-63 | 16-63 |
 
-The emulators' ranges are the same with or without SMT. Above 64 CPUs, Windows splits the machine into
+These are for two CPUs per core. Without SMT, a range can differ by one CPU. Above 64 CPUs, Windows splits the machine into
 groups and only the first is used.
 
-- **When it doesn't fit, it exits 5 and starts nothing.** Run fewer at once and the rest in turn. One
-  emulator alone always starts, and says so if it is short of cores.
-- **A range you chose is used whole.** The script refuses more emulators than a profile's range holds; with
-  `-Cpus` or the variable it only says so.
+**When it doesn't fit:**
+
+| This job runs | What happens |
+|---|---|
+| One emulator | It always starts, however many are running. It shares the emulators' cores, and says that it will be slow and why |
+| Two | Nothing starts (exit 5). Run them one after the other. **If the test needs both, add `-BothAtOnce`** |
+| Three or more | Nothing starts (exit 5). Run fewer at once and the rest in turn |
+
+- **`-BothAtOnce` is for a test of two devices talking to each other,** never for convenience. It takes only
+  as many of people's CPUs as are missing, highest-numbered first, and prints which. The emulators stay at
+  low priority, so people's apps still come first.
+- **Say `-Emulators 2`, and `-BothAtOnce` if needed, on the first start.** Once that is accepted, the second
+  isn't refused, even if someone else's emulator started in between.
+- **A range you chose is used whole.** `-BothAtOnce` may go beyond a profile's range, but never beyond
+  `-Cpus` or the variable: there the emulators share, and the script says that it's tight.
 - **Emulators already running are counted, never moved:** they belong to their owners.
 - **Run two at once only when the test is about two devices talking to each other.** Two Android versions
   can be tested one after the other.
