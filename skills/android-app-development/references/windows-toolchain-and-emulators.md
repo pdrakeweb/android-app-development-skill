@@ -237,6 +237,29 @@ echo "sdk.dir=C:/Users/$USER/AppData/Local/Android/Sdk" > local.properties
 > which names neither the file nor the SDK, and can eat half an hour before you think to check
 > this specific file.
 
+### Builds at low priority, once for the whole machine
+
+On a machine that people or emulators share, add one line to `~/.gradle/gradle.properties`. That's the user's own file, not
+the repository's: it covers every project, and a teammate's build machine isn't slowed by it.
+
+```properties
+org.gradle.priority=low
+```
+
+Back the file up first, append, and keep what's there: signing settings often live in it.
+
+- **The build still uses every core.** Low priority only decides who waits when the machine is full.
+- **On Windows, low is `BelowNormal`** (read from the daemon's process, Gradle 9.6.1 and 9.9.4). That is the priority
+  `start-emulator.ps1` gives emulators (§4), so the two share evenly. At normal priority, a full build took the
+  emulators' few cores whole: Android called a healthy app "not responding", and two checks of a release failed. With builds
+  at low priority, the same checks passed while the machine was 72-97% busy.
+- **It counts for daemons started from then on.** A build that asks for low priority starts a new daemon instead of using a
+  normal one. The old ones, and a Kotlin daemon already running, keep their priority until they end. Don't stop daemons
+  that belong to another session.
+- **Check it:** run any build, then `Get-Process java | Select-Object Id, PriorityClass, StartTime`. The newest daemon says
+  `BelowNormal`. For one build only: `./gradlew --priority low <task>`.
+- Untested on macOS and Linux, where the setting exists too.
+
 ---
 
 ## 3 · AVDs for phone, tablet, and Wear OS
@@ -380,6 +403,7 @@ days earlier, by sessions that were gone.
 | It does | Why |
 |---|---|
 | Puts `emulator.exe` **and** its `qemu-system-*` child on a few cores at `BelowNormal`, reads both back, and stops the emulator if that didn't take | The child does the work, and appears a moment after the launcher. A pin nobody checks fails silently |
+| Leaves room beside builds only if they run at low priority too (§2) | An emulator kept to a few cores can't move away from a build that takes them all |
 | Records who started it, in `~/.android/emulator-owners/` | A later session can tell "in use" from "left behind" |
 | Stops emulators left behind before starting another, and reports the rest | See §8 |
 | Leaves a small watcher running beside it | It stops the emulator if its session is archived or Android inside it dies |

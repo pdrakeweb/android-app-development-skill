@@ -158,6 +158,8 @@ The central checks, in their Android form (the general table has the generic row
 ### A shared or streamed workstation
 
 - Run the watcher at low priority; Gradle, the emulator and Claude inherit it.
+- **Every other build on the machine too:** `org.gradle.priority=low` in `~/.gradle/gradle.properties`, once
+  (`windows-toolchain-and-emulators.md` §2). The watcher's own priority does nothing about another project's build.
 - Keep the CI emulator headless (`-no-window`), on its own port, and off the cores reserved for
   people and streams. Shut it down after each run. `start-emulator.ps1` and `stop-emulator.ps1` do this
   (`windows-toolchain-and-emulators.md` §4 and §8); pass `-OwnerPid` from a script outside Claude Code.
