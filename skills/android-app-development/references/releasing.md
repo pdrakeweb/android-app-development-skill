@@ -123,10 +123,11 @@ server, no store, and no access to the source repository. This section is Androi
 no §5.
 
 **Evidence:** *code* means read in one shipping app's source; its naming, version and signer rules have JVM
-tests. *Docs* means Android's or Google's own pages, read 2026-12-27. *Inferred* means neither. **No run of the
-whole path on a real phone is on record in the source,** so do one before relying on it: an old release, a new
-one in the folder, Install, and the data still there. The folder reading it shares with sync is proven on a real
-phone (`device-sync.md` §6).
+tests. *Docs* means Android's or Google's own pages, read 2026-12-27. *Inferred* means neither. **The app has
+completed an update of itself on a real phone,** as its owner reported on 2026-12-27; the phone, its Android
+version and the kind of folder access weren't recorded. Picking the folder from a view-only account is unproven.
+Run the path once in your own app before relying on it: an old release, a new one in the folder, Install, and the
+data still there.
 
 ### Before choosing it
 
