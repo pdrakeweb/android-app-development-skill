@@ -389,7 +389,8 @@ days earlier, by sessions that were gone.
 **Which cores,** first match wins:
 
 1. `-Cpus 4-7`, then the `ANDROID_EMULATOR_CPUS` variable.
-2. The machine's own profile, if the `home-lab-workstation` skill is installed. The `fenced-load` skill's
+2. The machine's own profile, if the `home-lab-workstation` skill is installed: a line such as
+   `- Emulators: CPUs <first>-<last>`. If it has no usable range, the script warns and goes on to 3. The `fenced-load` skill's
    pool is for deliberate load and isn't used; its reserved CPUs are left alone too.
 3. Otherwise sized when it starts, from need and supply:
    - **Need:** the emulators this job runs at once (`-Emulators 2`; say it on the first start) plus those

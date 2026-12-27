@@ -81,9 +81,21 @@ try {
     Check "profile: two that do not fit are refused" (Show (Get-EmulatorCpus "" 2 2)) "R"
     Check "profile: -BothAtOnce goes beyond it" (Show (Get-EmulatorCpus "" 2 2 $true)) "0-3+2-3!"
     "nothing useful" | Set-Content (Join-Path $machines "testhost.md"); Remove-Item $env:FENCED_LOAD_CONFIG
-    $threw = $false; try { [void](Get-EmulatorCpus) } catch { $threw = $true }
-    Check "an unreadable profile stops the start" $threw "True"
-    Check "-Cpus overrides it" (Get-EmulatorCpus "1").Cpus "1"
+    $cpuCount = 8; $one = Get-EmulatorCpus
+    Check "a profile without a range: one is sized as usual" (Show $one) "4-7"
+    Check "and it says so, and how to add one" ([bool]($one.Warning -match "no emulator CPUs.*add a line.*Emulators: CPUs")) "True"
+    Check "two that do not fit are refused" (Show (Get-EmulatorCpus "" 2 2)) "R"
+    Check "and start with -BothAtOnce" (Show (Get-EmulatorCpus "" 2 2 $true)) "0-7+0-3!"
+    "RESERVED=0-5" | Set-Content $env:FENCED_LOAD_CONFIG
+    Check "reserved CPUs are still left alone" (Show (Get-EmulatorCpus)) "6-7!"
+    Remove-Item $env:FENCED_LOAD_CONFIG
+    foreach ($line in "- Emulators: CPUs 40-47", "- Emulators: CPUs 4 - 7") {
+        $line | Set-Content (Join-Path $machines "testhost.md"); $r = Get-EmulatorCpus
+        Check "a range that cannot be used ('$line') is the same" "$(Show $r) $([bool]$r.Warning)" "4-7 True"
+    }
+    $threw = $false; try { [void](Get-EmulatorCpus "40") } catch { $threw = $true }
+    Check "a CPU typed in -Cpus that does not exist is an error" $threw "True"
+    Check "-Cpus overrides the profile, without a warning" "$((Get-EmulatorCpus '1').Cpus)$((Get-EmulatorCpus '1').Warning)" "1"
 
     # Need: other sessions' emulators, plus the most this job runs at once.
     & {

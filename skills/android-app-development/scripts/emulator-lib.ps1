@@ -137,7 +137,7 @@ function Get-EmulatorNeed($live, $me, [int]$port, [int]$jobNeeds = 1) {
 # Problem: why they do not fit ("" when they do). Then a job of one shares the range, a job of two is
 # refused unless $bothAtOnce, which borrows people's CPUs, and a job of three or more is refused.
 function Get-EmulatorCpus([string]$Cpus = "", [int]$emulators = 1, [int]$job = 1, [bool]$bothAtOnce = $false, [bool]$agreed = $false) {
-    $source = ""; $list = @(); $reserved = @(); $supply = @(); $room = 0
+    $source = ""; $list = @(); $reserved = @(); $supply = @(); $room = 0; $warning = ""
     $profileFile = Join-Path $ClaudeDir ("skills\home-lab-workstation\machines\{0}.md" -f $env:COMPUTERNAME.ToLower())
     $loadConf = if ($env:FENCED_LOAD_CONFIG) { $env:FENCED_LOAD_CONFIG } else { Join-Path $HOME ".config\fenced-load\fenced-load.conf" }
     if ($Cpus) { $list = ConvertTo-CpuList $Cpus; $source = "-Cpus" }
@@ -147,8 +147,12 @@ function Get-EmulatorCpus([string]$Cpus = "", [int]$emulators = 1, [int]$job = 1
         $text = Get-Content $profileFile -Raw
         if ($text -match '(?im)^[-*\s]*Emulators?\b[^\r\n]*?\bCPUs?\s+\**(\d[\d, -]*)' -or
             $text -match '(?im)\ballowed pool\b[^\r\n]*?:\s*(?:CPUs?\s+)?\**(\d[\d, -]*)') {
-            $list = ConvertTo-CpuList $Matches[1]; $source = "the machine profile"
+            try { $list = @(ConvertTo-CpuList $Matches[1]) } catch { $list = @() }
+            if (@($list | Where-Object { $_ -ge $CpuCount }).Count) { $list = @() }
+            $source = "the machine profile"
         }
+        # A broken profile is no reason to refuse: size the cores as if there were none, and say so.
+        if (-not @($list).Count) { $warning = "The machine profile ($profileFile) has no emulator CPUs that can be used here, so they were sized instead. To set them, add a line to it: - Emulators: CPUs <first>-<last>" }
     }
     if (@($list).Count) { $supply = $list; $room = [int][Math]::Floor(@($list).Count / $ThreadsEach) }
     else {
@@ -156,7 +160,6 @@ function Get-EmulatorCpus([string]$Cpus = "", [int]$emulators = 1, [int]$job = 1
         if (Test-Path $loadConf) {
             foreach ($line in Get-Content $loadConf) { if ($line -match '^\s*RESERVED\s*=\s*([\d, -]+)') { $reserved = @(ConvertTo-CpuList $Matches[1]) } }
         }
-        if ((Test-Path $profileFile) -and -not $reserved.Count) { throw "This machine has a profile ($profileFile), but no emulator CPUs could be read from it. Pass -Cpus." }
         $topology = @(Get-CpuTopology)
         if (-not $topology) { throw "Windows did not report its cores. Pass -Cpus." }
         $sized = Select-EmulatorCpus $topology $emulators $reserved
@@ -179,7 +182,7 @@ function Get-EmulatorCpus([string]$Cpus = "", [int]$emulators = 1, [int]$job = 1
     }
     if ($mask -eq 0) { throw "No CPUs left for emulators (from $source)." }
     $refuse = $problem -and -not $chosen -and -not $agreed -and ($job -gt 2 -or ($job -eq 2 -and -not $bothAtOnce))
-    New-Object PSObject -Property @{ Mask = $mask; Cpus = ($list -join ","); Source = $source; Room = $room; Problem = $problem; Borrowed = $borrowed; Refuse = [bool]$refuse }
+    New-Object PSObject -Property @{ Mask = $mask; Cpus = ($list -join ","); Source = $source; Room = $room; Problem = $problem; Warning = $warning; Borrowed = $borrowed; Refuse = [bool]$refuse }
 }
 
 # Sets affinity and priority, reads both back, and returns what did not take (nothing = success).

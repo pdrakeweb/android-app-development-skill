@@ -83,6 +83,7 @@ try {
     $need = Get-EmulatorNeed @(Get-LiveEmulators) $me $Port $Emulators
     $both = [bool]$BothAtOnce -or $need.BothAtOnce
     try { $cores = Get-EmulatorCpus $Cpus $need.Total $need.Job $both $need.Agreed } catch { "Cannot choose cores: $($_.Exception.Message)"; exit 3 }
+    if ($cores.Warning) { "WARNING: $($cores.Warning)" }
     if ($cores.Refuse -and -not $e) {
         "DOES NOT FIT: $($cores.Problem) Running now: $($need.Others) of other sessions, $($need.Mine) of this one."
         if ($need.Job -eq 2) {
