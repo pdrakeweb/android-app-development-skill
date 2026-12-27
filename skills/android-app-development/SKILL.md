@@ -94,7 +94,7 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 | Material roles, theme generation, Compose and JVM design tooling | `references/design-phase.md` |
 | Building or reviewing a screen on Android: bottom bar, no pop-up messages, work that outlives the screen, app lock, screenshots and clipboard, upgrades and Auto Backup | `references/product-ux.md` |
 | adb test plans, scripted journeys, screenshot testing, what the JVM can prove, MASVS | `references/testing-and-bugs.md` |
-| Signing, a tag-triggered APK build, publishing outside Play | `references/releasing.md` |
+| Signing, a tag-triggered APK build, publishing outside Play; an app that updates itself from a shared Drive folder (§5) | `references/releasing.md` |
 | Specifying permissions, local storage, downloads, or cloud backup/sync; sending user data to a user-configured server; on-device AI | `references/permissions-storage-cloud.md` |
 | What the coordinator owns on an Android build machine: the emulator, Gradle, the signed build | `references/parallel-development.md` |
 | Gradle output filtering, `qrun`, build-intermediate deny globs | `references/context-economy.md` |

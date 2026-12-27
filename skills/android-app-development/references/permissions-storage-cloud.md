@@ -455,6 +455,6 @@ Treat this as a **confirmed, explicit exception for a specific app**, not a defa
 **Distribution carries a second question: developer verification.** From 2026-09-30 in Brazil, Indonesia, Singapore and Thailand — and globally through 2027 — apps installed from participating app stores on certified devices must come from a verified developer. Two things follow, and both are good news for the personal-build case:
 
 - **ADB sideloading is unaffected**, and there is an explicit advanced flow for installing from unverified developers. A build you `adb install` on your own device is still just a build.
-- **Limited distribution accounts** cover the "a handful of named people" answer to intake Q10: no government ID, no fee, up to **20 devices**. That is the right instrument for most informal sharing, and it is a better answer than a GitHub releases page for anything you'd rather not treat as public distribution.
+- **Limited distribution accounts** cover the "a handful of named people" answer to intake Q10: no government ID, no fee, up to **50 devices**. That is the right instrument for most informal sharing, and it is a better answer than a GitHub releases page for anything you'd rather not treat as public distribution.
 
 Record which of these applies in the spec. See `platform-currency.md` §6.
