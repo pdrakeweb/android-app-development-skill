@@ -173,6 +173,8 @@ The central checks, in their Android form (the general table has the generic row
 - Run the watcher at low priority. **Gradle doesn't simply inherit it:** `org.gradle.priority=low` ties
   builds with the emulators, and a warm daemon keeps the priority it started with
   (`windows-toolchain-and-emulators.md` §4, "Builds rank below emulators").
+- **Every other project's builds too:** put that line in `~/.gradle/gradle.properties`, once for the whole machine
+  (`windows-toolchain-and-emulators.md` §2). The watcher's own priority does nothing about another project's build.
 - Keep the CI emulator headless (`-no-window`), on its own port, and off the lowest-numbered cores, which
   are for people and streams. Shut it down after each run. `start-emulator.ps1` and `stop-emulator.ps1` do this
   (`windows-toolchain-and-emulators.md` §4 and §8); pass `-OwnerPid` from a script outside Claude Code.

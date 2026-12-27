@@ -56,6 +56,14 @@ if [ -f "$WRAP" ]; then
 else
   info "no Gradle wrapper at $WRAP (fine if the project isn't scaffolded yet)"
 fi
+# Low priority belongs in the user's own file, so that every project's builds give way (windows-toolchain-and-emulators.md
+# section 2). Told, not warned about: a machine nobody shares doesn't need it.
+GP="$(sed -n 's/^[[:space:]]*org\.gradle\.priority[[:space:]]*[=:][[:space:]]*\([A-Za-z]*\).*/\1/p' "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" 2>/dev/null | tail -1)"
+case "$GP" in
+  [Ll][Oo][Ww]) ok "Gradle builds run at low priority" ;;
+  *) info "Gradle builds run at normal priority. If people or emulators share this machine, put"
+     info "org.gradle.priority=low in ~/.gradle/gradle.properties" ;;
+esac
 command -v gradle >/dev/null 2>&1 && \
   info "NOTE: a system gradle is on PATH — always use ./gradlew, never it"
 
