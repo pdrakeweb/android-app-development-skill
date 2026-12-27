@@ -184,12 +184,16 @@ A new constraint that lands directly on this skill's personal-APK house rule.
 
 - From **2026-09-30**, in **Brazil, Indonesia, Singapore and Thailand**, apps installed from
   participating app stores on certified Android devices must be registered by a verified developer.
-  Global rollout follows in **2027**.
+  Global rollout to **all** apps on certified devices follows in **2027**. Until then, sideloading and stores
+  outside the participating list work as before.
+- **Updates count too.** Where the rules apply, an unregistered app can be installed *or updated* only over ADB or
+  with the advanced flow on, even if it is already on the phone. This matters most to an app that updates itself
+  (`releasing.md` §5).
 - **ADB sideloading remains the escape hatch**, and there is an explicit "advanced flow" for power
   users installing from unverified developers. A build you install on your own device with
   `adb install` is not affected.
 - **Limited distribution accounts** exist for hobbyists, students and teachers: no government ID, no
-  fee, and sharing with **up to 20 devices**. This is the right answer for most "a handful of named
+  fee, and sharing with **up to 50 devices**, each of which has to accept. This is the right answer for most "a handful of named
   people" projects, and it did not exist when the corpus's projects were built.
 
 **What to do with it:** intake Q10 ("who gets the APK, and how?") now has a fourth consequence

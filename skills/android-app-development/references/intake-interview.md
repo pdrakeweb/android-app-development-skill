@@ -173,7 +173,7 @@ the build — the boundary is in `permissions-storage-cloud.md`), it also decide
 - **which distribution identity is needed.** Developer verification is rolling out (first countries
   2026-09-30, global through 2027). ADB sideloading to your own device is unaffected; a **limited
   distribution account** covers "a handful of named people" with no government ID, no fee, and up
-  to 20 devices; Play means the `targetSdk` policy deadlines bind from day one. For "a handful of
+  to 50 devices; Play means the `targetSdk` policy deadlines bind from day one. For "a handful of
   named people", **offer the limited distribution account as the default** rather than a GitHub
   releases page — it is the instrument built for that answer. See `platform-currency.md` §6.
 - **signing**: whether a real keystore is needed now, and (if there's a watch or a companion) that

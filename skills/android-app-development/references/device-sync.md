@@ -55,7 +55,16 @@ permissions only when the person taps the button:
 
 ### The shared folder: the Storage Access Framework
 
-- `ACTION_OPEN_DOCUMENT_TREE`, then `takePersistableUriPermission` for read and write.
+- `ACTION_OPEN_DOCUMENT_TREE`, then `takePersistableUriPermission` for read and write. For a folder the app only
+  reads, take read alone (`releasing.md` §5, an app that updates itself).
+- **Open the picker where the person needs to be:** `EXTRA_INITIAL_URI` set to the folder already chosen, else the
+  top of Drive. Ask Drive's provider for its root (`buildRootsUri`, authority `com.google.android.apps.docs.storage`,
+  declared under `<queries>`), and fall back to the system's choice if that fails.
+- **Confirm after the picker** ("Use this folder?", with Cancel) before replacing the saved one. Then release the
+  old folder's grant.
+- **Check `persistedUriPermissions` before each round.** A saved address isn't access: the grant is lost when the
+  folder is moved or deleted (<https://developer.android.com/training/data-storage/shared/documents-files>).
+- **Only the folder's own failure means "pick it again".** One file that won't open is a try that failed.
 - List with `DocumentsContract.buildChildDocumentsUriUsingTree`; call `ContentResolver.refresh` and re-list while
   the cursor's extras carry `DocumentsContract.EXTRA_LOADING`.
 - Create with `DocumentsContract.createDocument(..., "application/octet-stream", name)`.
@@ -64,6 +73,7 @@ permissions only when the person taps the button:
 
 **Evidence:** proven on a real phone with a folder shared from another Google account (listed, read, created and
 rewritten); used daily in releases.
+The picker's start, the confirm step and the grant check are read from the code, with no phone run on record.
 
 ### Sharing the sync file
 
