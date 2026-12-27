@@ -10,29 +10,68 @@ $script:failed = 0
 function Check([string]$name, $got, $want) {
     if ("$got" -eq "$want") { "ok    $name" } else { $script:failed++; "FAIL  ${name}: got '$got', want '$want'" }
 }
-function New-Cpus([int]$count, [scriptblock]$core, [scriptblock]$efficiency, [scriptblock]$preference) {
-    0..($count - 1) | ForEach-Object { New-Object PSObject -Property @{ Cpu = $_; Core = (& $core $_); Efficiency = (& $efficiency $_); Preference = (& $preference $_) } }
-}
-$pair = { param($c) $c - $c % 2 }; $zero = { 0 }
+function New-Cpus([int]$count, [int]$perCore) { 0..($count - 1) | ForEach-Object { New-Object PSObject -Property @{ Cpu = $_; Core = $_ - $_ % $perCore } } }
+function Range($c) { if (@($c).Count) { "$(@($c)[0])-$(@($c)[-1])" } else { "none" } }
 try {
-    # Cores. In the first case the last core is the most preferred, as on real processors.
-    $r = New-Cpus 16 $pair $zero { param($c) @(5, 1, 7, 0, 4, 6, 3, 9)[[Math]::Floor($c / 2)] }
-    Check "least preferred whole cores, not the last ones" ((Select-LeastPreferredCpus $r (0..15)) -join ",") "2,3,6,7"
-    Check "never a reserved core" ((Select-LeastPreferredCpus $r (8..15)) -join ",") "8,9,12,13"
-    $r = New-Cpus 12 { param($c) if ($c -lt 8) { $c - $c % 2 } else { $c } } { param($c) [int]($c -lt 8) } $zero
-    Check "efficiency cores first" ((Select-LeastPreferredCpus $r (0..11)) -join ",") "8,9,10,11"
-    Check "half of a small machine" (@(Select-LeastPreferredCpus (New-Cpus 4 $pair $zero $zero) (0..3)).Count) 2
-    Check "no profile: Windows' ranking" (Get-EmulatorCpus).Source "the cores Windows prefers least"
-    "POOL=0-1", "RESERVED=1" | Set-Content $env:FENCED_LOAD_CONFIG
-    Check "fenced-load pool without its reserved cores" (Get-EmulatorCpus).Cpus "0"
+    # Cores: the ranges for 1, 2 and 4 emulators, and how many fit. Above 64 CPUs, Windows splits the
+    # machine into groups and only the first is used, so 64 stands for all of those.
+    $sizes = @(
+        @(4, "2-3 2-3 2-3 fit 0"), @(8, "4-7 4-7 4-7 fit 1"), @(12, "8-11 4-11 4-11 fit 2"), @(16, "12-15 8-15 6-15 fit 2"),
+        @(24, "20-23 16-23 8-23 fit 4"), @(32, "28-31 24-31 16-31 fit 5"), @(64, "60-63 56-63 48-63 fit 10"))
+    foreach ($s in $sizes) { foreach ($perCore in 1, 2) {
+        $t = New-Cpus $s[0] $perCore
+        $got = @(foreach ($n in 1, 2, 4) { Range (Select-EmulatorCpus $t $n).Cpus }) -join " "
+        Check "$($s[0]) CPUs, $perCore per core" "$got fit $((Select-EmulatorCpus $t 1).Room)" $s[1]
+        $bad = @(foreach ($n in 1..20) { $c = (Select-EmulatorCpus $t $n).Cpus
+            if (@($c | Where-Object { $_ -lt [Math]::Min(4, $s[0] / 2) }).Count -or @($c | Group-Object { $_ - $_ % $perCore } | Where-Object { $_.Count -ne $perCore }).Count) { $n } })
+        Check "$($s[0]) CPUs, $perCore per core: the lowest are left alone, cores stay whole" "$bad" ""
+    } }
+    $hybrid = 0..11 | ForEach-Object { New-Object PSObject -Property @{ Cpu = $_; Core = $(if ($_ -lt 8) { $_ - $_ % 2 } else { $_ }) } }
+    Check "two kinds of core" (Range (Select-EmulatorCpus $hybrid 2).Cpus) "4-11"
+    $r = Select-EmulatorCpus (New-Cpus 24 2) 4 (0..15)
+    Check "CPUs reserved for people are left alone too" "$(Range $r.Cpus) fit $($r.Room)" "16-23 fit 2"
+    $r = Select-EmulatorCpus (New-Cpus 24 2) 1 @(23)
+    Check "a core with one reserved CPU is not used" (Range $r.Cpus) "18-21"
+    Check "this machine's cores are read" @(Get-CpuTopology).Count ([Math]::Min(64, [Environment]::ProcessorCount))
+
+    # Choosing, on a made-up machine of 24 CPUs or as many as this one has.
+    $cpuCount = [Math]::Min(24, [Environment]::ProcessorCount)
+    function Get-CpuTopology { New-Cpus $cpuCount 1 }
+    Check "nothing set: sized" (Get-EmulatorCpus).Source "sized for 1 at once"
+    $fits = (Get-EmulatorCpus).Room
+    if ($fits) { Check "as many as fit: no complaint" (Get-EmulatorCpus "" $fits).Problem "" }
+    Check "more than fit: refused" (Get-EmulatorCpus "" ($fits + 2)).Refuse "True"
+    $cpuCount = 4; $one = Get-EmulatorCpus
+    Check "one alone on a small machine: started, and said" "$($one.Refuse) $([bool]$one.Problem)" "False True"
+    "POOL=0-1", "RESERVED=3" | Set-Content $env:FENCED_LOAD_CONFIG
+    Check "fenced-load: its reserved CPUs count, its pool does not" (Get-EmulatorCpus).Cpus "2"
+    $env:ANDROID_EMULATOR_CPUS = "0-1"
+    Check "the variable wins over sizing" (Get-EmulatorCpus).Cpus "0,1"
+    Check "-Cpus wins over the variable" (Get-EmulatorCpus "1").Cpus "1"
+    $many = Get-EmulatorCpus "" 9
+    Check "too many on CPUs someone chose: said, not refused" "$($many.Refuse) $([bool]$many.Problem)" "False True"
     "# Host", "- Reserved for people: **CPUs 0-1**. Allowed pool for background work: **1**." | Set-Content (Join-Path $machines "testhost.md")
+    Check "the variable wins over the profile" (Get-EmulatorCpus).Cpus "0,1"; $env:ANDROID_EMULATOR_CPUS = ""
     Check "profile: allowed pool" (Get-EmulatorCpus).Cpus "1"
     "- Agents run emulators on CPUs 9.", "- Emulators, if limited: CPUs 0-1 (mask 0x3)." | Add-Content (Join-Path $machines "testhost.md")
     Check "profile: its emulator line wins" (Get-EmulatorCpus).Cpus "0,1"
+    Check "profile: more than fit there are refused" (Get-EmulatorCpus "" 2).Refuse "True"
     "nothing useful" | Set-Content (Join-Path $machines "testhost.md"); Remove-Item $env:FENCED_LOAD_CONFIG
     $threw = $false; try { [void](Get-EmulatorCpus) } catch { $threw = $true }
     Check "an unreadable profile stops the start" $threw "True"
     Check "-Cpus overrides it" (Get-EmulatorCpus "1").Cpus "1"
+
+    # Need: other sessions' emulators, plus the most this job runs at once.
+    & {
+        $me = "me"; $live = 5554, 5556, 5558 | ForEach-Object { New-Object PSObject -Property @{ Port = $_ } }
+        function Get-LiveRecord($e) { if ($e.Port -ne 5558) { @{ who = $(if ($e.Port -eq 5554) { "me" } else { "other" }) } } }
+        function Test-Mine($record, $me) { $record.who -eq $me }
+        Check "need: two of others (one unrecorded), one of mine, and this one" (Get-EmulatorNeed $live $me 5560).Total 4
+        Check "need: my running one is part of the two this job runs" (Get-EmulatorNeed $live $me 5560 2).Total 4
+        Check "need: a job of three" (Get-EmulatorNeed $live $me 5560 3).Total 5
+        Check "need: the one already on this port is not counted twice" (Get-EmulatorNeed $live $me 5554).Total 3
+        Check "need: nothing running" (Get-EmulatorNeed @() $me 5554 2).Total 2
+    }
 
     # Owners.
     $file = Join-Path $tmp "store\local_x.json"

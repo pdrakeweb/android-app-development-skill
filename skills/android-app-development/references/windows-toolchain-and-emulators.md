@@ -379,7 +379,8 @@ days earlier, by sessions that were gone.
 
 | It does | Why |
 |---|---|
-| Puts `emulator.exe` **and** its `qemu-system-*` child on a few cores at `BelowNormal`, reads both back, and stops the emulator if that didn't take | The child does the work, and appears a moment after the launcher. A pin nobody checks fails silently |
+| Counts the emulators already running, and refuses one that doesn't fit | Emulators squeezed onto the same few cores starve each other, and the tests fail for no fault of the app |
+| Puts `emulator.exe` **and** its `qemu-system-*` child on their cores at `BelowNormal`, reads both back, and stops the emulator if that didn't take | The child does the work, and appears a moment after the launcher. A pin nobody checks fails silently |
 | Records who started it, in `~/.android/emulator-owners/` | A later session can tell "in use" from "left behind" |
 | Stops emulators left behind before starting another, and reports the rest | See §8 |
 | Leaves a small watcher running beside it | It stops the emulator if its session is archived or Android inside it dies |
@@ -388,10 +389,36 @@ days earlier, by sessions that were gone.
 **Which cores,** first match wins:
 
 1. `-Cpus 4-7`, then the `ANDROID_EMULATOR_CPUS` variable.
-2. The machine's own profile, if the `home-lab-workstation` skill is installed, then the `fenced-load`
-   skill's pool.
-3. Otherwise a quarter of the machine, from the cores Windows itself ranks lowest. Never assume those
-   are the last ones: the last core can be one of the most preferred.
+2. The machine's own profile, if the `home-lab-workstation` skill is installed. The `fenced-load` skill's
+   pool is for deliberate load and isn't used; its reserved CPUs are left alone too.
+3. Otherwise sized when it starts, from need and supply:
+   - **Need:** the emulators this job runs at once (`-Emulators 2`; say it on the first start) plus those
+     already running, any project's, times 4 logical CPUs. **Why 4:** one measured while busy used about
+     3, and the usual AVD has 4 virtual CPUs, so it can peak there. Leave test AVDs at 4: one with more
+     still counts as 4.
+   - **Supply:** the lowest-numbered third of the CPUs always stays with people's apps: at least 4, but
+     never more than half of the machine. Emulators get whole cores from the top down, as many as needed.
+
+| Logical CPUs | Left to people | One emulator | Two | Four | Room for |
+|---|---|---|---|---|---|
+| 4 | 0-1 | 2-3, slowly | no | no | none at full speed |
+| 8 | 0-3 | 4-7 | no | no | 1 |
+| 12 | 0-3 | 8-11 | 4-11 | no | 2 |
+| 16 | 0-5 | 12-15 | 8-15 | no | 2 |
+| 24 | 0-7 | 20-23 | 16-23 | 8-23 | 4 |
+| 32 | 0-11 | 28-31 | 24-31 | 16-31 | 5 |
+| 64 | 0-21 | 60-63 | 56-63 | 48-63 | 10 |
+
+The emulators' ranges are the same with or without SMT. Above 64 CPUs, Windows splits the machine into
+groups and only the first is used.
+
+- **When it doesn't fit, it exits 5 and starts nothing.** Run fewer at once and the rest in turn. One
+  emulator alone always starts, and says so if it is short of cores.
+- **A range you chose is used whole.** The script refuses more emulators than a profile's range holds; with
+  `-Cpus` or the variable it only says so.
+- **Emulators already running are counted, never moved:** they belong to their owners.
+- **Run two at once only when the test is about two devices talking to each other.** Two Android versions
+  can be tested one after the other.
 
 Copy `start-emulator.ps1`, `stop-emulator.ps1`, `emulator-lib.ps1` and `fit-emulator-windows.ps1` into
 each project's `tools/`, and make them the start and stop commands in its `EMULATOR.md`, so a session
@@ -418,8 +445,47 @@ window. On a machine with a locked desktop, a windowed emulator crashed and then
 start-up three times; the same AVD booted at once with `-no-window` (cause inferred, fix
 observed). An emulator a person must use does need a window, placed and sized for them.
 
+**If the machine seems too small, measure who uses the CPU before suggesting hardware.** Look for emulators
+left behind (§8) and builds at the emulators' priority first. If people also use the machine, a separate
+build machine beats more cores.
+
 **If an emulator does not appear, look before blaming load:** free memory, cores, and the tail of
 the emulator's own output. Three ran together without trouble on a machine first assumed full.
+
+### Builds rank below emulators
+
+Lowest first: builds, then emulators (`BelowNormal`), then people's apps. A build may use every core, but
+gives way. **`org.gradle.priority=low` isn't enough on Windows:** it makes the daemon `BelowNormal`, the same
+as an emulator, so they tie. For a build that runs beside emulators, use `Idle` and a daemon of its own:
+
+```powershell
+$me = Get-Process -Id $PID; $was = $me.PriorityClass
+try {
+    $me.PriorityClass = 'Idle'
+    & .\gradlew.bat '-Dorg.gradle.priority=normal' "-Dorg.gradle.daemon.registry.base=$HOME\.gradle\daemon-idle" assembleRelease
+} finally { $me.PriorityClass = $was }
+exit $LASTEXITCODE
+```
+
+Measured on Windows 11 with Gradle 9.6.1, by reading the daemon and a process it started:
+
+| Started from | `org.gradle.priority` | The daemon and its children |
+|---|---|---|
+| `Normal` shell | `low` | `BelowNormal` |
+| `Idle` shell | `low` | **`BelowNormal`:** the setting raises it |
+| `Idle` shell | `normal` | `Idle`: it inherits |
+| `Idle` shell, a `Normal` daemon already warm | `normal` | **`Normal`:** a daemon keeps the priority it started with |
+
+- **Hence the separate registry.** It keeps this build off a warm daemon with a higher priority, and other
+  builds off the `Idle` one. It costs one more daemon's memory. Stop it with the same `-D` and `--stop`.
+- **Quote the `-D` arguments** in Windows PowerShell, which otherwise splits them at the dot.
+- **Don't use `start /low /b /wait`:** it returned 0 for a failed build.
+- **Start adb first** (`adb start-server`). A daemon that the build starts would be `Idle` too, and every
+  session shares it.
+- **The Kotlin daemon is shared the same way.** One was seen at `Normal` while the Gradle daemons were
+  `BelowNormal`. `-Pkotlin.compiler.execution.strategy=in-process` should keep compiling inside the
+  `Idle` daemon. That is from Kotlin's documentation, not measured here.
+- **Not measured:** how much an `Idle` build slows down on a busy machine.
 
 ### Wait for boot — on the property, never on a guessed sleep
 
