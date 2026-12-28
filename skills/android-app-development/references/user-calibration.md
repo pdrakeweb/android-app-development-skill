@@ -30,7 +30,7 @@ Get this wrong in either direction and the project stalls: a novice buried in `t
 abandons the interview, and a professional Android developer told what an APK is stops trusting
 you.
 
-The Q0 wording on Android:
+The Q0 wording on Android, for when you can't already tell (`app-development:user-calibration.md` §1):
 
 > Before we start — how much software or Android experience do you have? I'll match how much I
 > explain to your answer, and pick sensible defaults for anything you'd rather not decide. There's
