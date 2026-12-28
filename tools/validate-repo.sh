@@ -45,7 +45,7 @@ fi
 # lines and never name the encoding. Keep .ps1 pure ASCII; it is immune to how
 # the file is read, where a BOM is invisible state an editor can drop.
 head_ "PowerShell scripts"
-for f in ./*.ps1 "$SKILL_DIR"/scripts/*.ps1; do
+for f in ./*.ps1 "$SKILL_DIR"/scripts/*.ps1 "$SKILL_DIR"/pipeline/*.ps1 tools/*.ps1; do
   [ -e "$f" ] || continue
   if LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" >/dev/null 2>&1; then
     bad "non-ASCII in $f (breaks under Windows PowerShell 5.1):"
@@ -64,6 +64,17 @@ if command -v powershell.exe >/dev/null 2>&1; then
   fi
 else
   printf '      not Windows — skipping the emulator ownership test\n'
+fi
+
+# The Android checks for app-development's pipeline: pure rules and made-up phones, so they run wherever PowerShell 7 is.
+if command -v pwsh >/dev/null 2>&1; then
+  if out="$(pwsh -NoProfile -File tools/test-pipeline-kit.ps1 2>&1)"; then
+    ok "pipeline kit ($(printf '%s\n' "$out" | grep -c '^ok') checks)"
+  else
+    bad "pipeline kit:"; printf '%s\n' "$out" | grep -v '^ok' | sed 's/^/        /'
+  fi
+else
+  printf '      pwsh not installed - skipping the pipeline kit test\n'
 fi
 
 # ---- hook --------------------------------------------------------------------
@@ -130,7 +141,7 @@ PY2
 # ---- JSON --------------------------------------------------------------------
 head_ "JSON"
 if need python3; then
-  for f in .claude-plugin/*.json hooks/hooks.json; do
+  for f in .claude-plugin/*.json hooks/hooks.json "$SKILL_DIR"/pipeline/*.json; do
     [ -e "$f" ] || continue
     python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" && ok "valid: $f" || bad "invalid: $f"
   done

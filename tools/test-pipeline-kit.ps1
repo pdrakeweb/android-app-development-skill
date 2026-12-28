@@ -1,0 +1,127 @@
+# Checks skills/android-app-development/pipeline/ without a phone or an SDK: the verdicts, the watching with a made-up adb, what an
+# APK may be, the schema rule on a throwaway repository, and the settings to start from. PowerShell 7.
+#   pwsh -NoProfile -File tools/test-pipeline-kit.ps1
+# With APP_DEVELOPMENT_SKILL_DIR set to a version that has the pipeline skill, the settings are also read by the pipeline itself.
+$ErrorActionPreference = 'Stop'
+$kit = Join-Path (Split-Path $PSScriptRoot -Parent) 'skills/android-app-development/pipeline'
+. (Join-Path $kit 'apk-lib.ps1')
+$script:bad = 0
+function Check([string]$name, $got, $want = $true) {
+    if ("$got" -eq "$want") { Write-Host "ok    $name" } else { $script:bad++; Write-Host "FAIL  $name`: got '$got', want '$want'" }
+}
+$app = 'com.example.app'
+function Verdict { Get-SmokeVerdict -Package $app @args }
+$room = 40; $full = 97
+Check 'open and staying open passes' (Verdict -Running $true -Started $true -Shown 11 -Seconds 14 -Busy $room) 'ok'
+Check "open for a moment isn't enough" (Verdict -Running $true -Started $true -Shown 3 -Seconds 9 -Busy $room) 'wait'
+Check 'a crash fails at once' (Verdict -Crash "FATAL EXCEPTION: main`nProcess: $app, PID: 1" -Seconds 2 -Busy $room) 'crash'
+Check "a crash is the app's fault on a full computer too" (Verdict -Crash "Process: $app, PID: 1" -Seconds 2 -Busy $full) 'crash'
+Check 'a crash of its second process counts' (Verdict -Crash "Process: ${app}:sync, PID: 1" -Seconds 2 -Busy $room) 'crash'
+Check "another app's crash doesn't" (Verdict -Crash 'Process: com.google.android.gm' -Running $true -Started $true -Shown 11 -Seconds 20 -Busy $room) 'ok'
+Check 'nor one of an app whose name starts the same' (Verdict -Crash "Process: $app.debug, PID: 1" -Running $true -Started $true -Shown 11 -Seconds 20 -Busy $room) 'ok'
+Check 'not started after 15 s, computer full: wait' (Verdict -Seconds 15 -Busy $full) 'wait'
+Check 'nor after 5 minutes' (Verdict -Seconds 300 -Busy $full) 'wait'
+Check "never, computer full: not the app's fault" (Verdict -Seconds 601 -Busy $full) 'starved'
+Check 'never, computer with room' (Verdict -Seconds 121 -Busy $room) 'never'
+Check 'gone without a crash' (Verdict -Started $true -Seconds 121 -Busy $room) 'stopped'
+Check 'running, and nothing to see' (Verdict -Running $true -Started $true -Seconds 121 -Busy $room) 'blank'
+Check 'every verdict that ends it has its words' @('crash', 'blank', 'stopped', 'never', 'starved' | Where-Object { -not $SmokeWords[$_] }).Count 0
+Check "only the computer's fault is exit 2" (($SmokeWords.Keys | Where-Object { $SmokeWords[$_][0] -eq 2 }) -join ',') 'starved'
+
+# Watching, on a phone that answers from a script: each look takes the next answer, and the last one stays.
+function Phone([object[]]$looks) {
+    $at = @{ i = -1; looks = $looks }
+    { $a = "$args"
+        if ($a -match 'pidof') { if ($at.i -lt $at.looks.Count - 1) { $at.i++ }; return $at.looks[$at.i].id }
+        if ($a -match '-b crash') { return $at.looks[$at.i].crash }
+        if ($a -match 'ActivityTaskManager') { return $at.looks[$at.i].log } }.GetNewClosure()
+}
+$up = @{ id = '71'; log = "I/ActivityTaskManager: Displayed $app/.MainActivity for user 0: +13s" }
+function Watch($adb, [double]$load) { (Wait-App -Adb $adb -Serial 'x' -Package $app -Load { Start-Sleep -Milliseconds 40; $load }.GetNewClosure() -Limits @{ Stay = 0.2; Limit = 0.6; BusyLimit = 1.5 }).Verdict }
+Check 'a slow start is waited for' (Watch (Phone (@(@{}) * 6 + @{ id = '71' } + $up)) 97) 'ok'
+Check 'a start that never comes, computer full' (Watch (Phone @(@{})) 97) 'starved'
+Check 'a start that never comes, computer with room' (Watch (Phone @(@{})) 20) 'never'
+Check 'a crash after the page came up' (Watch (Phone @($up, $up, @{ crash = 'FATAL EXCEPTION: main', "Process: $app, PID: 71" })) 20) 'crash'
+Check 'started again and again is never "stayed up"' (Watch (Phone (1..200 | ForEach-Object { @{ id = "$_"; log = $up.log } })) 20) 'blank'
+
+$T = Join-Path ([IO.Path]::GetTempPath()) "kit-test-$PID"; New-Item -ItemType Directory -Force $T | Out-Null
+$saved = @{}; foreach ($v in 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'PIPELINE_BASE_VERSION') { $saved[$v] = [Environment]::GetEnvironmentVariable($v); [Environment]::SetEnvironmentVariable($v, $null) }
+try {
+    function Install([string[]]$answers) {
+        $at = @{ i = -1 }
+        $r = Install-Apk -Adb { if ($at.i -lt $answers.Count - 1) { $at.i++ }; $answers[$at.i] }.GetNewClosure() -Serial 'x' -Apk 'a.apk' -Log "$T/i.log" -Tries 3 -Pause 0
+        if ($r) { $r.Exit } else { 0 }
+    }
+    Check 'installed' (Install 'Success') 0
+    Check 'still booting, then installed' (Install 'adb.exe: failed to install a.apk: Error: device is still booting.', 'Success') 0
+    Check "still booting for ever: not the app's fault" (Install 'Error: device is still booting.') 2
+    Check 'an APK Android refuses is' (Install 'Failure [INSTALL_PARSE_FAILED_MANIFEST_MALFORMED: x]') 1
+    Check "another key over it: how it was built, not the feature's" (Install 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: x]') 2
+
+    # Whose phone is on the port.
+    $script:asked = 0
+    Check 'our phone says our name' (Test-AvdSays { 'app_ci', 'OK' } 'app_ci' 0)
+    Check 'an answer that comes late is waited for' (Test-AvdSays { if (++$script:asked -lt 3) { '' } else { "app_ci`r`nOK" } } 'app_ci' 0)
+    Check "someone else's is not ours" (Test-AvdSays { 'other_phone', 'OK' } 'app_ci' 0) 'False'
+    Check 'nor one with a longer name' (Test-AvdSays { 'app_ci_2', 'OK' } 'app_ci' 0) 'False'
+    Check 'nor one that says nothing' (Test-AvdSays { } 'app_ci' 0) 'False'
+
+    # What an APK may be.
+    $badging = "package: name='$app' versionCode='42' versionName='1.5.0' platformBuildVersionName='16'`nsdkVersion:'28'"
+    $a = ConvertTo-ApkInfo $badging "Signer #1 certificate DN: CN=x`nSigner #1 certificate SHA-256 digest: AABB01"
+    Check 'read from the tools' "$($a.Package) $($a.Code) $($a.Name) $($a.Debuggable) $($a.Signer)" "$app 42 1.5.0 False aabb01"
+    function Problem($change, [string]$version = '1.5.0', $before = @{ Name = '1.4.9'; Code = '41'; Signer = 'aabb01' }, [switch]$Pre) {
+        $x = $a.psobject.Copy(); foreach ($k in $change.Keys) { $x.$k = $change[$k] }
+        $r = Get-ApkProblem $x $app $version $before -SameCode:$Pre; if ($r) { $r.Exit } else { 0 }
+    }
+    Check 'right' (Problem @{}) 0
+    Check 'the first release has nothing before it' (Problem @{} '1.5.0' $null) 0
+    Check 'the wrong version' (Problem @{ Name = '1.4.9' }) 1
+    Check 'another app' (Problem @{ Package = 'x' }) 1
+    Check 'debuggable' (Problem @{ Debuggable = $true }) 1
+    Check "not signed: the machine's fault" (Problem @{ Signer = '' }) 2
+    Check 'another key: the same' (Problem @{ Signer = 'ff' }) 2
+    Check 'a versionCode already used' (Problem @{ Code = '41' }) 1
+    Check 'codes are compared as numbers' (Problem @{ Code = '100' } '1.5.0' @{ Name = '1'; Code = '99'; Signer = 'aabb01' }) 0
+    Check "a pre-release has the release's own code" "$(Problem @{ Code = '41' } -Pre) $(Problem @{} -Pre)" '0 1'
+
+    'sdk.dir=C\:\\Users\\me\\Sdk' | Set-Content "$T/local.properties"
+    Check 'the SDK from local.properties' (Get-AndroidSdk $T) 'C:\Users\me\Sdk'
+    New-Item -ItemType Directory "$T/build-tools/9.0.0", "$T/build-tools/36.0.0" -Force | Out-Null
+    Check 'the newest build tools, by number' (Split-Path (Get-BuildTools $T) -Leaf) '36.0.0'
+    Check 'no APK is an error, not a pass' $(& pwsh -NoProfile -File "$kit/check-apk.ps1" -Package $app -Apk "$T/*.apk" | Out-Null; $LASTEXITCODE) 1
+
+    # A pre-release with a newer database than the release.
+    $r = "$T/r"; New-Item -ItemType Directory "$r/app/schemas/db" -Force | Out-Null; Push-Location $r
+    try {
+        function G { $null = git -c user.name=t -c user.email=t@localhost @args 2>&1 }
+        G init -b main; '{}' | Set-Content app/schemas/db/9.json; G add -A; G commit -m a; G tag v1.0.0; $env:PIPELINE_BASE_VERSION = '1.0.0'
+        & pwsh -NoProfile -File "$kit/refuse-schema.ps1" | Out-Null; Check 'the same database: fine' $LASTEXITCODE 0
+        '{}' | Set-Content app/schemas/db/10.json; G add -A; G commit -m b
+        $said = & pwsh -NoProfile -File "$kit/refuse-schema.ps1"; Check 'a newer one is refused, with the numbers' "$LASTEXITCODE $("$said" -match 'version 10, and v1\.0\.0 has 9')" '1 True'
+    } finally { Pop-Location }
+
+    # The shared quit signal, under a name of the test's own.
+    if ($IsWindows) {
+        $name = "kit-test-$PID"; $e = [Threading.EventWaitHandle]::new($true, 'ManualReset', $name)
+        try { & "$kit/tick.ps1" -Name $name; Check 'the quit signal is turned off' $e.WaitOne(0) 'False' } finally { $e.Dispose() }
+        & "$kit/tick.ps1" -Name "$name-none"; Check 'with no emulator open, nothing happens' $true
+    }
+
+    # The settings to start from.
+    $s = Get-Content "$kit/settings.json" -Raw | ConvertFrom-Json -AsHashtable
+    Check 'nothing is turned on for them' "$($s.release.enabled) $($s.prerelease.enabled)" 'False False'
+    foreach ($m in [regex]::Matches((Get-Content "$kit/settings.json" -Raw), '\{kit\}/([\w.-]+)')) { Check "it runs $($m.Groups[1].Value), which ships" (Test-Path "$kit/$($m.Groups[1].Value)") }
+    $gen = $env:APP_DEVELOPMENT_SKILL_DIR; $common = if ($gen) { Join-Path $gen '../pipeline/scripts/common.ps1' }
+    if ($common -and (Test-Path $common)) {
+        . $common
+        Check 'the pipeline takes them' (@(Test-Settings (Merge-Settings (Get-DefaultSettings) $s)) -join '; ') ''
+        $gradle = "android {`n    defaultConfig {`n        versionCode = 41`n        versionName = `"1.4.2`"`n"
+        Check 'and finds the version' "$((Get-VersionPattern $s.version.pattern).Match($gradle).Groups['version'].Value) $((Get-CodePattern $s.version.code).Match($gradle).Groups['code'].Value)" '1.4.2 41'
+    } else { Write-Host '      app-development with a pipeline skill not found: the settings were not read by it' }
+} finally {
+    foreach ($v in $saved.Keys) { [Environment]::SetEnvironmentVariable($v, $saved[$v]) }
+    Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($script:bad) { Write-Host "$script:bad FAILED"; exit 1 }
+'ALL PASSED'

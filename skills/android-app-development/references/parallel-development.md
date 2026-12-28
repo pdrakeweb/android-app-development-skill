@@ -142,6 +142,32 @@ The central checks, in their Android form (the general table has the generic row
 
 ## 12 · Setting it up, in order
 
+**The Android checks ship with this skill,** in `${CLAUDE_SKILL_DIR}/pipeline/`, for the `pipeline` skill of the
+app-development plugin. They run from the plugin, so an update reaches every project.
+
+1. Set the pipeline up in the project with that skill.
+2. Copy what you need from `pipeline/settings.json` into the project's `.claude/pipeline.json`. Fill in `<your.app.id>` and
+   the emulator's name. **Name every module's test task** (§13): the ones there miss a pure-JVM module.
+3. `"kit": "android-app-development"` is what makes `{kit}` find these scripts.
+
+| Script | What it answers |
+|---|---|
+| `smoke-test.ps1` | Does this APK install, open and stay open on a headless emulator? Exit 2 when the machine was at fault, not the app: a computer too busy to open it, a phone that didn't boot, a port with someone else's phone |
+| `check-apk.ps1` | Is the APK the version it should be, not debuggable, signed with the last release's key, and able to go over it? |
+| `refuse-schema.ps1` | Would this pre-release upgrade the database past what the release can open? |
+| `tick.ps1` | For `watcher.tick`: clears the emulators' shared quit signal (§6) |
+
+- **Use an emulator of its own for the smoke test.** It uninstalls the app first, with its data.
+- **It asks the phone its name before it installs anything.** **Why:** two emulators can be started on one port. The first gets
+  it and the second runs on with none, so by its port alone another project's phone would be used and wiped.
+- **It waits for the app to open, not for a time.** **Why:** a check that looked once, 15 seconds after the launch, on a computer
+  at 97%, blamed a feature for a phone that hadn't got round to it. A crash still fails at once.
+- **The full journey is the project's own:** a check with `"levels": ["minor", "major"]`, which runs last.
+- **The pre-release build needs your Gradle script's help:** it passes `-Pprerelease=<n>`, and the `versionName` must become
+  `<release>.<n>` with the release's own `versionCode`. `check-apk.ps1` refuses anything else.
+- **How far it's proven:** the rules are tested with made-up phones and APK details (`tools/test-pipeline-kit.ps1`). The same
+  rules ran on real emulators in the reference implementation. **These copies haven't been run on a real emulator or APK yet.**
+
 - **`.worktreeinclude`** the git-ignored files a worker needs to build: `local.properties`, local
   secrets. Never personal data or build outputs.
 
