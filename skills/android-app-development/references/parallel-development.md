@@ -153,6 +153,7 @@ app-development plugin. They run from the plugin, so an update reaches every pro
 | Script | What it answers |
 |---|---|
 | `smoke-test.ps1` | Does this APK install, open and stay open on a headless emulator? Exit 2 when the machine was at fault, not the app: a computer too busy to open it, a phone that didn't boot, a port with someone else's phone |
+| `device-test.ps1` | Does your own test pass on one phone, a pair or two pairs, and if not, was it the app or the machine? It starts them, from a saved set-up state when it can, runs your script and stops them |
 | `check-apk.ps1` | Is the APK the version it should be, not debuggable, signed with the last release's key, and able to go over it? |
 | `refuse-schema.ps1` | Would this pre-release upgrade the database past what the release can open? |
 | `tick.ps1` | For `watcher.tick`: clears the emulators' shared quit signal (§6) |
@@ -162,11 +163,44 @@ app-development plugin. They run from the plugin, so an update reaches every pro
   it and the second runs on with none, so by its port alone another project's phone would be used and wiped.
 - **It waits for the app to open, not for a time.** **Why:** a check that looked once, 15 seconds after the launch, on a computer
   at 97%, blamed a feature for a phone that hadn't got round to it. A crash still fails at once.
-- **The full journey is the project's own:** a check with `"levels": ["minor", "major"]`, which runs last.
+- **The device tests themselves are the project's own** (the three layers in §4): checks with a `layer`, run through
+  `device-test.ps1`. See "Tests on several emulators" below.
 - **The pre-release build needs your Gradle script's help:** it passes `-Pprerelease=<n>`, and the `versionName` must become
   `<release>.<n>` with the release's own `versionCode`. `check-apk.ps1` refuses anything else.
 - **How far it's proven:** the rules are tested with made-up phones and APK details (`tools/test-pipeline-kit.ps1`). The same
   rules ran on real emulators in the reference implementation. **These copies haven't been run on a real emulator or APK yet.**
+
+### Tests on several emulators
+
+`device-test.ps1 -Avd <name> -Phones 2 -SetUp "<command>" -Run "<command>"`. Your commands read the phones from `DEVICE_SERIALS`,
+and what to run from the pipeline's `PIPELINE_SUITES`. How the test ends decides who gets the blame:
+
+| Your test ends with | It means | The pipeline hears |
+|---|---|---|
+| 0 | Passed | 0 |
+| 3 | A failure no slow phone explains: a crash, or a page that finished loading and said something else | 1, the app's fault |
+| 1 | A failure one could: a wait that ran out | 1. **Or 2, when the phones waited for a processor over 35% of the time, or can't ping each other** |
+| 2 or anything else | The test didn't get to an answer | 2 |
+
+- **A 2 for want of processor, memory or Wi-Fi isn't an attempt.** The pipeline runs it again once the computer is calmer, and
+  reverts nothing. **Why:** a release test beside a full build failed on two waits, and a good feature was sent back.
+- **What the phones waited is measured from their own processors, at their priority** (`load-probe.ps1`). **Why:** a computer at
+  100% starves nobody when what fills it gives way, and a phone that gets no turn can't tell.
+- **It starts from phones saved as a snapshot,** set up by `-SetUp`. **Why:** setting up a pair through the app's own screens took
+  longer than the short core test. Keys in Android's Keystore can't be copied any other way.
+  - **Only on the ports they were saved on.** An emulator's Wi-Fi address comes from its port, so on others the pair can't find each
+    other. With one of those ports taken, new phones are set up instead.
+  - **Made again each month.** Saved phones never test the first run, and get older than any real user's.
+  - Have `-SetUp` leave the previous release installed, and `-Run` put the new one over it: that is the update check (§4).
+- **Allow about 5 GB of memory for each phone,** or nothing starts. `"roomGb": 10` in the pipeline's `watcher` settings has it wait
+  for a pair's worth. With less, one computer ran out, and a boot took 20 minutes to fail.
+- **Two pairs, `-Phones 4 -AtLeast 2`, are worth it when there's room:** 18 minutes against 35 for everything, in the reference
+  implementation. Your test splits the work over the phones in `DEVICE_SERIALS`. Without the room it gets two.
+- **A worker's run makes way for an integration:** `pipeline.ps1 yield -Run "pwsh -NoProfile -File <this script> ..." -Cleanup
+  "powershell -NoProfile -ExecutionPolicy Bypass -File <skill>/scripts/stop-emulator.ps1 -Sweep"`, with an `-Avd` name of its own.
+- **How far it's proven:** whose fault, room, reach and the saved phones are tested with made-up phones, and the probe on a real
+  computer. The reference implementation's own version runs on real emulators. **This script hasn't started one yet:** watch its
+  first run.
 
 - **`.worktreeinclude`** the git-ignored files a worker needs to build: `local.properties`, local
   secrets. Never personal data or build outputs.

@@ -14,6 +14,17 @@ function Get-BuildTools([string]$sdk) {
     $bt.FullName
 }
 
+# Makes the phone when it isn't there. Returns what's wrong, or nothing.
+function Confirm-Avd([string]$sdk, [string]$avd, [string]$image, [string]$device, [string]$log) {
+    $emulator = Join-Path $sdk 'emulator/emulator.exe'
+    if (-not (Test-Path $emulator)) { return "Missing: $emulator" }
+    if (& $emulator -list-avds | Where-Object { $_.Trim() -eq $avd }) { return }
+    Write-Host "Making the phone $avd"
+    'no' | & (Join-Path $sdk 'cmdline-tools/latest/bin/avdmanager.bat') create avd -n $avd -k $image -d $device *> $log
+    # avdmanager's exit code isn't to be trusted: look for the phone.
+    if (-not (& $emulator -list-avds | Where-Object { $_.Trim() -eq $avd })) { "Couldn't make the phone $avd from $image. See $log" }
+}
+
 # What "aapt2 dump badging" and "apksigner verify --print-certs" say, as one object.
 function ConvertTo-ApkInfo([string]$badging, [string]$certs) {
     $p = [regex]::Match($badging, "package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'")

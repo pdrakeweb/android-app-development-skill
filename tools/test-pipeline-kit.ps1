@@ -4,7 +4,7 @@
 # With APP_DEVELOPMENT_SKILL_DIR set to a version that has the pipeline skill, the settings are also read by the pipeline itself.
 $ErrorActionPreference = 'Stop'
 $kit = Join-Path (Split-Path $PSScriptRoot -Parent) 'skills/android-app-development/pipeline'
-. (Join-Path $kit 'apk-lib.ps1')
+. (Join-Path $kit 'apk-lib.ps1'); . (Join-Path $kit 'device-lib.ps1')
 $script:bad = 0
 function Check([string]$name, $got, $want = $true) {
     if ("$got" -eq "$want") { Write-Host "ok    $name" } else { $script:bad++; Write-Host "FAIL  $name`: got '$got', want '$want'" }
@@ -100,6 +100,70 @@ try {
         '{}' | Set-Content app/schemas/db/10.json; G add -A; G commit -m b
         $said = & pwsh -NoProfile -File "$kit/refuse-schema.ps1"; Check 'a newer one is refused, with the numbers' "$LASTEXITCODE $("$said" -match 'version 10, and v1\.0\.0 has 9')" '1 True'
     } finally { Pop-Location }
+
+    # ---- a test on several phones: whose fault, room, reach, the saved ones ----
+    function Fault { $v = Get-DeviceVerdict @args; "$($v.Exit)$(if ($v.Busy) { ' busy' })" }
+    Check 'passed is passed, however busy it was' (Fault 0 'starved' '') 0
+    Check "a wait that ran out, on phones with room: the app's" (Fault 1 '' '') 1
+    Check "the same on starved phones: the machine's, and it waits" (Fault 1 'starved' '') '2 busy'
+    Check "the same when they can't reach each other" (Fault 1 '' 'apart') '2 busy'
+    Check "a crash or a page with other words: the app's, starved or not" (Fault 3 'starved' 'apart') 1
+    Check "a test that didn't get to an answer is no failed app" "$(Fault 2 '' '') $(Fault -1 '' '') $(Fault 9 'starved' '')" '2 2 2 busy'
+    Check 'memory for two pairs, for one, for none' "$(Select-PhoneCount 4 2 20) $(Select-PhoneCount 4 2 19.9) $(Select-PhoneCount 4 2 9.9)" '4 2 0'
+    Check 'and never fewer than the test can do with' (Select-PhoneCount 4 4 19.9) 0
+
+    $csv = "$T/load.csv"; $now = Get-Date; $s0 = [DateTimeOffset]::new($now).ToUnixTimeSeconds()
+    Check 'no measure is no excuse' "$(Get-Starvation $csv $now)$(Get-Starvation '' $now)" ''
+    foreach ($c in @(@('waited 60%', 60, 5, 'yes'), @('waited 35%: not over it', 35, 5, 'no'), @('got no turn at all for most of it', 4, 90, 'yes'))) {
+        25..0 | ForEach-Object { "$($s0 - $c[2] - 5 * $_),$($c[1])" } | Set-Content $csv
+        Check "the phones $($c[0])" $(if (Get-Starvation $csv $now.AddMinutes(-2) $now) { 'yes' } else { 'no' }) $c[3]
+    }
+    @(60..25 | ForEach-Object { "$($s0 - 5 * $_),90" }) + @(24..0 | ForEach-Object { "$($s0 - 5 * $_),3" }) | Set-Content $csv
+    Check 'the phones waited, but before this test began' "$(Get-Starvation $csv $now.AddMinutes(-2) $now)" ''
+    # Phones on a made-up network: who is up, by the last number of the address.
+    function Net([string[]]$up) { { $a = "$args"
+        if ($a -match '-s emulator-(\d+) shell ip') { return "    inet 10.0.2.$([int]$Matches[1] - 5500)/24 brd 10.0.2.255 scope global wlan0" }
+        if ($a -match 'ping .* 10\.0\.2\.(\d+)$') { if ($up -contains "$([int]$Matches[1] + 5500)") { '1 packets transmitted, 1 received, 0% packet loss' } else { '1 packets transmitted, 0 received, 100% packet loss' } } }.GetNewClosure() }
+    $four = 'emulator-5560', 'emulator-5562', 'emulator-5564', 'emulator-5566'
+    Check 'phones that reach each other' "$(Get-ReachProblem (Net 5562, 5566) $four 1 0)" ''
+    Check 'a second pair that does not' (Get-ReachProblem (Net 5562) $four 2 0) "emulator-5564 and emulator-5566 can't reach each other over the emulators' Wi-Fi"
+    Check 'a phone with no address yet' ((Get-ReachProblem { } $four 1 0) -match 'emulator-5560 and emulator-5562')
+    Check 'one phone has nobody to reach' "$(Get-ReachProblem { throw 'asked' } $four[0] 1 0)" ''
+
+    $saved = [pscustomobject]@{ month = '2020-05'; avds = 'x_a', 'x_b'; ports = 5560, 5562 }; $may = [datetime]'2020-05-31'
+    function Usable($with = $saved, [int]$phones = 2, [datetime]$at = $may, $lost = '', $taken = 0) { $r = Get-SavedProblem $with $phones $at { param($a) $a -ne $lost }.GetNewClosure() { param($p) $p -ne $taken }.GetNewClosure(); if ($r) { $r } else { 'yes' } }
+    Check 'the saved phones, in their month and on their ports' (Usable) 'yes'
+    Check 'the next month they are made again' ((Usable -at $may.AddDays(1)) -match 'from 2020-05')
+    Check 'never on another port' ((Usable -taken 5562) -match 'port 5562, which a phone was saved on, is taken')
+    Check 'nor with one of them gone' ((Usable -lost 'x_b') -match 'x_b has lost its snapshot')
+    Check 'nor for another number of phones' ((Usable -phones 4) -match '2 phones were saved')
+    Check 'nor before there are any' (Usable $null) 'no saved phones yet'
+    $file = "$T/saved.json"; 'old' | Set-Content $file
+    Check 'half a set is not kept' "$((Save-Phones { if ("$args" -match '5562') { 'KO: disk full' } else { 'OK' } } $saved.avds $saved.ports 's' $file $may) -match 'emulator-5562: KO') $(Test-Path $file)" 'True False'
+    Check 'a whole one is' "$(Save-Phones { 'OK' } $saved.avds $saved.ports 's' $file $may)$(Usable (Get-Content $file -Raw | ConvertFrom-Json))" 'yes'
+
+    if ($IsWindows) {
+        # The probe, for real: beside nothing, and beside a thread that wants the same processor at a higher priority.
+        # At a lower priority it can get no turn at all, so that shows as looks that never came.
+        function Probe([switch]$Crowded) {
+            $csv = "$T/probe-$([bool]$Crowded).csv"; $last = [IntPtr]([long]1 -shl ([Math]::Min(62, [Environment]::ProcessorCount - 1))); $busy = $null; $p = $null
+            function Pinned([string]$arguments, [string]$priority) { $i = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path, $arguments); $i.UseShellExecute = $false; $x = [Diagnostics.Process]::Start($i); $x.ProcessorAffinity = $last; $x.PriorityClass = $priority; $x }
+            try {
+                $p = Pinned "-NoProfile -File `"$kit/load-probe.ps1`" -Csv `"$csv`" -OwnerPid $PID -Every 1" 'BelowNormal'
+                $until = (Get-Date).AddSeconds(90); while (-not (Test-Path $csv) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 300 }
+                if ($Crowded) { $busy = Pinned '-NoProfile -Command "$t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt 60) { }"' 'Normal'; Start-Sleep 3 }
+                $from = Get-Date; Start-Sleep 15
+                "$(Get-Starvation $csv $from -Limit -1 -Every 1)" -replace '\D*(\d+)%.*', '$1'
+            } finally { foreach ($x in $p, $busy) { if ($x -and -not $x.HasExited) { $x.Kill() } } }
+        }
+        $alone = Probe; $crowded = Probe -Crowded
+        Write-Host "      the probe waited $alone% beside what else this computer does, $crowded% beside a busy thread on its processor"
+        Check 'the probe feels a crowded processor' ([int]$crowded -gt $WaitedAt)
+        Check 'memory can be read' ((Get-FreeGb) -gt 0)
+    }
+    # Without an SDK, it ends as the machine's fault and starts nothing.
+    Push-Location (New-Item -ItemType Directory "$T/none")
+    try { $said = & pwsh -NoProfile -File "$kit/device-test.ps1" -Avd nobody -Run 'exit 1' -LogDir "$T/none/logs"; Check "no SDK is the machine's fault" "$LASTEXITCODE $("$said" -match 'no Android SDK')" '2 True' } finally { Pop-Location }
 
     # The shared quit signal, under a name of the test's own.
     if ($IsWindows) {

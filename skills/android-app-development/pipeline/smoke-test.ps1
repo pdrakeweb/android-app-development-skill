@@ -31,12 +31,7 @@ $found = @(Get-ChildItem $Apk -File -ErrorAction SilentlyContinue)
 if ($found.Count -ne 1) { Write-Host "Expected one APK at $Apk, found $($found.Count)."; exit 1 }
 $Apk = $found[0].FullName
 
-if (-not (& $emulator -list-avds | Where-Object { $_.Trim() -eq $Avd })) {
-    Write-Host "Making the phone $Avd"
-    'no' | & (Join-Path $sdk 'cmdline-tools/latest/bin/avdmanager.bat') create avd -n $Avd -k $Image -d $Device *> (Join-Path $LogDir 'create-avd.log')
-    # avdmanager's exit code isn't to be trusted: look for the phone.
-    if (-not (& $emulator -list-avds | Where-Object { $_.Trim() -eq $Avd })) { Write-Host "Couldn't make the phone $Avd from $Image. See create-avd.log."; exit 2 }
-}
+$bad = Confirm-Avd $sdk $Avd $Image $Device (Join-Path $LogDir 'create-avd.log'); if ($bad) { Write-Host $bad; exit 2 }
 
 # These two run in Windows PowerShell, as they say. Their exit 3 is "that port is someone else's".
 $tools = Join-Path $PSScriptRoot '../scripts'; $serial = ''
@@ -62,6 +57,8 @@ try {
     $log = Join-Path $LogDir 'smoke-logcat.txt'
     & $adb -s $serial logcat -d *>&1 | Set-Content $log
     "$($r.Text)`n--- crash buffer ---`n$($r.Crash)" | Add-Content $log
+    # The pipeline then waits for a calmer computer before the next run, and this one doesn't count.
+    if ($r.Verdict -eq 'starved' -and $env:PIPELINE_BUSY) { Set-Content $env:PIPELINE_BUSY $r.Text }
     if ($r.Verdict -eq 'ok') { End 0 "$Package opened and stayed open: $($r.Text)" }
     else { if ($r.Crash) { Write-Host $r.Crash }; End $SmokeWords[$r.Verdict][0] "$Package`: $($SmokeWords[$r.Verdict][1]) ($($r.Text)). Log: $log" }
 } finally {
