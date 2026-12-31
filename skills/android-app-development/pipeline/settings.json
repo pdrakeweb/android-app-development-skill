@@ -1,0 +1,57 @@
+{
+  "test": ".\\gradlew.bat --console=plain testDebugUnitTest testReleaseUnitTest",
+  "kit": "android-app-development",
+  "worktrees": {
+    "copy": ["local.properties"],
+    "ignored": ["(^|/)build/", "(^|/)\\.gradle/", "(^|/)\\.kotlin/", "^local\\.properties$"]
+  },
+  "version": {
+    "file": "app/build.gradle.kts",
+    "pattern": "^\\s*versionName\\s*=\\s*\"{version}\"",
+    "code": "^\\s*versionCode\\s*=\\s*{code}"
+  },
+  "suite": {
+    "checks": [
+      { "name": "unit-tests", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain testDebugUnitTest testReleaseUnitTest" },
+      { "name": "signing-key", "on": "release", "infra": "any", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain :app:validateSigningRelease" },
+      { "name": "release-build", "on": "release", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain :app:assembleRelease :app:bundleRelease" },
+      { "name": "debug-build", "on": "merge", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain :app:assembleDebug" },
+      { "name": "check-apk", "on": "release", "infra": [2], "run": "pwsh -NoProfile -File \"{kit}/check-apk.ps1\" -Package <your.app.id>" },
+      { "name": "smoke", "infra": [2], "minutes": 40, "run": "pwsh -NoProfile -File \"{kit}/smoke-test.ps1\" -Package <your.app.id> -Avd <yourapp>_ci" },
+      { "name": "core", "layer": "core", "infra": [2, 124], "minutes": 90, "run": "pwsh -NoProfile -File \"{kit}/device-test.ps1\" -Avd <yourapp>_test -Phones 2 -SetUp \"<your set-up script>\" -Run \"<your test script>\"" }
+    ],
+    "rules": [
+      { "match": "^[^/]+/src/(test|testDebug|testRelease)/", "checks": ["unit-tests"], "app": false, "why": "unit tests only" },
+      { "match": "^[^/]+/schemas/", "checks": ["unit-tests", "signing-key", "release-build", "debug-build", "check-apk", "smoke"], "suites": "super", "app": true, "why": "database schema" },
+      { "match": "AndroidManifest\\.xml$", "checks": ["unit-tests", "signing-key", "release-build", "debug-build", "check-apk", "smoke"], "suites": "super", "app": true, "why": "the manifest" },
+      { "match": "\\.gradle(\\.kts)?$|^gradle/|^gradle\\.properties$|^gradlew|\\.pro$", "checks": ["unit-tests", "signing-key", "release-build", "debug-build", "check-apk", "smoke"], "suites": "super", "app": true, "why": "SDK levels, build tools, libraries, signing or shrinking" },
+      { "match": "^[^/]+/src/main/.*/(crypto|security)/", "checks": ["unit-tests", "signing-key", "release-build", "debug-build", "check-apk", "smoke"], "suites": "super", "app": true, "why": "encryption or keys" },
+      { "match": "^[^/]+/src/", "checks": ["unit-tests", "signing-key", "release-build", "debug-build", "check-apk", "smoke"], "suites": [], "app": true, "why": "app code, resources and assets" }
+    ]
+  },
+  "levels": {
+    "major": [{ "match": "\\.gradle\\.kts$|libs\\.versions\\.toml$", "lines": "^\\+.*\\bminSdk\\b", "why": "some phones can't install it any more" }],
+    "minor": [
+      { "match": "^[^/]+/schemas/.*\\.json$", "added": true, "why": "a new database version" },
+      { "match": "AndroidManifest\\.xml$", "lines": "^\\+.*uses-permission", "why": "a new permission" }
+    ],
+    "screens": "^[^/]+/src/main/.*Screen\\.kt$"
+  },
+  "release": {
+    "enabled": false,
+    "artifacts": [
+      { "from": "app/build/outputs/apk/release/*.apk", "as": "app-{version}-release.apk", "upload": true },
+      { "from": "app/build/outputs/bundle/release/*.aab", "as": "app-{version}-release.aab" },
+      { "from": "app/build/outputs/mapping/release/mapping.txt", "as": "app-{version}-mapping.txt" }
+    ]
+  },
+  "prerelease": {
+    "enabled": false,
+    "build": ".\\gradlew.bat --console=plain :app:assembleRelease \"-Pprerelease=$env:PIPELINE_PRERELEASE\"",
+    "artifact": "app/build/outputs/apk/release/*.apk",
+    "as": "app-{version}-prerelease.apk",
+    "refuse": "pwsh -NoProfile -File \"{kit}/refuse-schema.ps1\"",
+    "check": "pwsh -NoProfile -File \"{kit}/check-apk.ps1\" -Package <your.app.id> -Prerelease"
+  },
+  "watcher": { "tick": "{kit}/tick.ps1", "roomGb": 10 }
+}

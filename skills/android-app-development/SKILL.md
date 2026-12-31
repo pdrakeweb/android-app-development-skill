@@ -123,6 +123,7 @@ Prose instructions get skipped on turn forty. These do not — run them instead 
 
 | Script | Answers |
 |---|---|
+| `${CLAUDE_SKILL_DIR}/pipeline/` | The Android checks for the app-development plugin's `pipeline` skill: smoke test, tests on several emulators, APK check, pre-release check, and settings to start from (`references/parallel-development.md` §12) |
 | `${CLAUDE_SKILL_DIR}/scripts/preflight.sh` | Does this machine's toolchain match the pins above, and what does the project actually declare? |
 | `${CLAUDE_SKILL_DIR}/scripts/verify-install.sh` | Did the APK install, launch, reach the foreground, and survive without crashing? **Wipes the app's data first** — pass `--keep-data` when that matters (`lifecycle.md` Phase 3) |
 | `${CLAUDE_SKILL_DIR}/scripts/verify-artifact.sh` | Does the release APK carry a v2+ signature, and the ABIs and targetSdk you expected? The signature check is unconditional; ABI and targetSdk are only *asserted* when you pass `--expect-abi` / `--expect-target`, and only reported otherwise. It reads APKs, not `.aab` bundles |
