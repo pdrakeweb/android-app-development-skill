@@ -150,9 +150,9 @@ function Get-EmulatorCpus([string]$Cpus = "", [int]$emulators = 1, [int]$job = 1
             try { $list = @(ConvertTo-CpuList $Matches[1]) } catch { $list = @() }
             if (@($list | Where-Object { $_ -ge $CpuCount }).Count) { $list = @() }
             $source = "the machine profile"
+            # A broken range is no reason to refuse: size the cores as if there were none, and say so. No range at all is normal.
+            if (-not @($list).Count) { $warning = "The machine profile ($profileFile) gives emulator CPUs that can't be used here, so they were sized instead. Correct the line, or take it out: - Emulators: CPUs <first>-<last>" }
         }
-        # A broken profile is no reason to refuse: size the cores as if there were none, and say so.
-        if (-not @($list).Count) { $warning = "The machine profile ($profileFile) has no emulator CPUs that can be used here, so they were sized instead. To set them, add a line to it: - Emulators: CPUs <first>-<last>" }
     }
     if (@($list).Count) { $supply = $list; $room = [int][Math]::Floor(@($list).Count / $ThreadsEach) }
     else {

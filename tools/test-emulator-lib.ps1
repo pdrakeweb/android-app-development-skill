@@ -91,7 +91,7 @@ try {
     "nothing useful" | Set-Content (Join-Path $machines "testhost.md"); Remove-Item $env:FENCED_LOAD_CONFIG
     $cpuCount = 8; $one = Get-EmulatorCpus
     Check "a profile without a range: one is sized as usual" (Show $one) "4-7"
-    Check "and it says so, and how to add one" ([bool]($one.Warning -match "no emulator CPUs.*add a line.*Emulators: CPUs")) "True"
+    Check "and that is normal: no warning" "$($one.Warning)" ""
     Check "two that do not fit are refused" (Show (Get-EmulatorCpus "" 2 2)) "R"
     Check "and start with -BothAtOnce" (Show (Get-EmulatorCpus "" 2 2 $true)) "0-7+0-3!"
     "RESERVED=0-5" | Set-Content $env:FENCED_LOAD_CONFIG
