@@ -14,6 +14,8 @@ $Adb = Join-Path $Sdk "platform-tools\adb.exe"
 $EmulatorExe = Join-Path $Sdk "emulator\emulator.exe"
 $BootMinutes = 10     # younger than this, an emulator that does not answer is still booting
 $WakeEvent = "winsys-qt::sWakeEvent"     # shared by all headless emulators in this Windows session; see Reset-WakeEvent
+$ThreadsEach = 4      # CPUs to allow per emulator: a busy one used about 3, and the usual AVD has 4 virtual CPUs
+$CpuCount = [Math]::Min(64, [Environment]::ProcessorCount)     # one processor group is all an affinity mask covers
 $IdleMinutes = 60     # a paused session keeps its emulator this long after its last activity
 
 function Write-Log([string]$text) {
@@ -47,10 +49,8 @@ function ConvertTo-CpuList([string]$text) {
     @($list | Sort-Object -Unique)
 }
 
-# How much Windows prefers each core. The order is not the numbering: the last core is often one of
-# the most preferred. EfficiencyClass: higher is a faster kind of core. SchedulingClass: higher is
-# preferred among cores of one kind.
-function Get-CpuRanking {
+# Which logical CPUs belong to which core.
+function Get-CpuTopology {
     if (-not ("EmuCpuSets" -as [type])) {
         Add-Type -TypeDefinition @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -64,7 +64,7 @@ public static class EmuCpuSets {
         try {
             if (!GetSystemCpuSetInformation(b, n, out n, IntPtr.Zero, 0)) return rows;
             for (int o = 0; o < n; o += Marshal.ReadInt32(b, o))
-                rows.Add(new int[] { Marshal.ReadInt16(b, o + 12), Marshal.ReadByte(b, o + 14), Marshal.ReadByte(b, o + 15), Marshal.ReadByte(b, o + 18), Marshal.ReadByte(b, o + 20) });
+                rows.Add(new int[] { Marshal.ReadInt16(b, o + 12), Marshal.ReadByte(b, o + 14), Marshal.ReadByte(b, o + 15) });
         } finally { Marshal.FreeHGlobal(b); }
         return rows;
     }
@@ -73,57 +73,122 @@ public static class EmuCpuSets {
     }
     # Affinity masks cover one processor group, so only group 0 (the first 64 CPUs) is used.
     [EmuCpuSets]::Read() | Where-Object { $_[0] -eq 0 } | ForEach-Object {
-        New-Object PSObject -Property @{ Cpu = $_[1]; Core = $_[2]; Efficiency = $_[3]; Preference = $_[4] }
+        New-Object PSObject -Property @{ Cpu = $_[1]; Core = $_[2] }
     }
 }
 
-# A quarter of the machine, at least 4 CPUs and at most half, from the least preferred whole cores.
-function Select-LeastPreferredCpus($ranking, $allowed) {
-    $ranking = @($ranking)
-    $want = [Math]::Max(1, [Math]::Min([Math]::Max(4, [int][Math]::Floor($ranking.Count / 4)), [int][Math]::Floor($ranking.Count / 2)))
-    $cores = $ranking | Where-Object { $allowed -contains $_.Cpu } | Group-Object Core | Sort-Object `
-        @{ Expression = { ($_.Group | Measure-Object Efficiency -Maximum).Maximum } },
-        @{ Expression = { ($_.Group | Measure-Object Preference -Maximum).Maximum } },
-        @{ Expression = { [int]$_.Name }; Descending = $true }
+# Whole cores for this many emulators, from the top of the machine down. The lowest-numbered third is
+# always left for people's apps: at least 4 CPUs, but never more than half of the machine.
+# $reserved: more CPUs to leave alone. Room: how many emulators fit. Cpus: the range for $emulators.
+function Select-EmulatorCpus($topology, [int]$emulators, $reserved = @()) {
+    $total = @($topology).Count
+    $keep = [Math]::Min([Math]::Floor($total / 2), [Math]::Max(4, [Math]::Ceiling($total / 3)))
+    $kept = 0; $free = @()
+    foreach ($core in @($topology | Group-Object Core | Sort-Object { ($_.Group | Measure-Object Cpu -Minimum).Minimum })) {
+        $ids = @($core.Group | ForEach-Object { $_.Cpu })
+        if ($kept -lt $keep) { $kept += $ids.Count }
+        elseif (-not @($ids | Where-Object { $reserved -contains $_ })) { $free = @(, $ids) + $free }
+    }
     $picked = @()
-    foreach ($c in $cores) { if ($picked.Count -ge $want) { break }; $picked += @($c.Group | ForEach-Object { $_.Cpu }) }
-    @($picked | Sort-Object)
+    foreach ($ids in $free) { if ($picked.Count -ge $emulators * $ThreadsEach) { break }; $picked += $ids }
+    New-Object PSObject -Property @{
+        Cpus = @($picked | Sort-Object); Supply = @($free | ForEach-Object { $_ } | Sort-Object)
+        Room = [int][Math]::Floor(@($free | ForEach-Object { $_ }).Count / $ThreadsEach)
+    }
 }
 
-# -Cpus, then ANDROID_EMULATOR_CPUS, then this machine's profile, then Windows' own ranking.
-function Get-EmulatorCpus([string]$Cpus = "") {
-    $source = ""; $list = @(); $reserved = @()
+# $want CPUs or more: $range, then whole cores from the rest of the machine, highest-numbered first.
+function Add-PeoplesCpus($topology, $range, [int]$want) {
+    $all = @($range)
+    foreach ($core in @($topology | Group-Object Core | Sort-Object { ($_.Group | Measure-Object Cpu -Minimum).Minimum } -Descending)) {
+        if ($all.Count -ge $want) { break }
+        $all += @($core.Group | ForEach-Object { $_.Cpu } | Where-Object { $all -notcontains $_ })
+    }
+    @($all | Sort-Object)
+}
+
+function Format-Cpus($cpus) {
+    $runs = @()
+    foreach ($c in @($cpus | Sort-Object)) {
+        if ($runs.Count -and $runs[-1][1] -eq $c - 1) { $runs[-1][1] = $c } else { $runs += , @($c, $c) }
+    }
+    @($runs | ForEach-Object { if ($_[0] -eq $_[1]) { "$($_[0])" } else { "$($_[0])-$($_[1])" } }) -join ","
+}
+
+# Total: how many emulators the machine must carry once this one is up. Job: the most this job runs
+# at once. $port is the one being started, so it is not counted as running.
+# Agreed: an earlier start of this job was accepted for all of them, so the rest are not refused.
+function Get-EmulatorNeed($live, $me, [int]$port, [int]$jobNeeds = 1) {
+    $mine = 0; $others = 0; $agreed = 0; $both = $false
+    foreach ($e in @($live | Where-Object { $_ -and $_.Port -ne $port })) {
+        $r = Get-LiveRecord $e
+        if ($r -and (Test-Mine $r $me)) {
+            $mine++; $agreed = [Math]::Max($agreed, [int]$r.emulators)
+            if ($r.bothAtOnce) { $both = $true }
+        } else { $others++ }
+    }
+    $job = [Math]::Max($jobNeeds, $mine + 1)
+    $isAgreed = $mine -gt 0 -and $agreed -ge $job
+    New-Object PSObject -Property @{ Total = $others + $job; Job = $job; Others = $others; Mine = $mine; Agreed = $isAgreed; BothAtOnce = ($both -and $isAgreed) }
+}
+
+# -Cpus, then ANDROID_EMULATOR_CPUS, then this machine's profile, each used whole. Otherwise sized
+# from need and supply. $emulators: all that must run. $job: how many of those are this job's.
+# Problem: why they do not fit ("" when they do). Then a job of one shares the range, a job of two is
+# refused unless $bothAtOnce, which borrows people's CPUs, and a job of three or more is refused.
+function Get-EmulatorCpus([string]$Cpus = "", [int]$emulators = 1, [int]$job = 1, [bool]$bothAtOnce = $false, [bool]$agreed = $false) {
+    $source = ""; $list = @(); $reserved = @(); $supply = @(); $room = 0; $warning = ""
     $profileFile = Join-Path $ClaudeDir ("skills\home-lab-workstation\machines\{0}.md" -f $env:COMPUTERNAME.ToLower())
     $loadConf = if ($env:FENCED_LOAD_CONFIG) { $env:FENCED_LOAD_CONFIG } else { Join-Path $HOME ".config\fenced-load\fenced-load.conf" }
     if ($Cpus) { $list = ConvertTo-CpuList $Cpus; $source = "-Cpus" }
     elseif ($env:ANDROID_EMULATOR_CPUS) { $list = ConvertTo-CpuList $env:ANDROID_EMULATOR_CPUS; $source = "ANDROID_EMULATOR_CPUS" }
-    if (-not @($list).Count -and (Test-Path $profileFile)) {
+    $chosen = [bool]@($list).Count     # by whoever started it, so a poor fit is said, not refused
+    if (-not $chosen -and (Test-Path $profileFile)) {
         $text = Get-Content $profileFile -Raw
         if ($text -match '(?im)^[-*\s]*Emulators?\b[^\r\n]*?\bCPUs?\s+\**(\d[\d, -]*)' -or
             $text -match '(?im)\ballowed pool\b[^\r\n]*?:\s*(?:CPUs?\s+)?\**(\d[\d, -]*)') {
-            $list = ConvertTo-CpuList $Matches[1]; $source = "the machine profile"
+            try { $list = @(ConvertTo-CpuList $Matches[1]) } catch { $list = @() }
+            if (@($list | Where-Object { $_ -ge $CpuCount }).Count) { $list = @() }
+            $source = "the machine profile"
+            # A broken range is no reason to refuse: size the cores as if there were none, and say so. No range at all is normal.
+            if (-not @($list).Count) { $warning = "The machine profile ($profileFile) gives emulator CPUs that can't be used here, so they were sized instead. Correct the line, or take it out: - Emulators: CPUs <first>-<last>" }
         }
     }
-    if (-not @($list).Count -and (Test-Path $loadConf)) {
-        $conf = @{}
-        foreach ($line in Get-Content $loadConf) { if ($line -match '^\s*(POOL|RESERVED)\s*=\s*([\d, -]+)') { $conf[$Matches[1]] = ConvertTo-CpuList $Matches[2] } }
-        $reserved = @($conf["RESERVED"] | Where-Object { $_ -ne $null })
-        if ($conf.ContainsKey("POOL")) { $list = @($conf["POOL"] | Where-Object { $reserved -notcontains $_ }); $source = "fenced-load.conf" }
+    if (@($list).Count) { $supply = $list; $room = [int][Math]::Floor(@($list).Count / $ThreadsEach) }
+    else {
+        # That file's POOL is for deliberate load, not for emulators. Its RESERVED is for people.
+        if (Test-Path $loadConf) {
+            # Written by hand: RESERVED=0-15, "0-15", 0 - 15, with or without a comment after it.
+            foreach ($line in Get-Content $loadConf) {
+                if ($line -notmatch '^\s*RESERVED\s*=([^#;]*)') { continue }
+                $said = $Matches[1] -replace '["'']', '' -replace '\s*-\s*', '-'
+                try { $reserved = @(ConvertTo-CpuList $said) }
+                catch { $warning = "$warning RESERVED in $loadConf can't be read ($($said.Trim())), so emulators may get CPUs it keeps for people. Write it as RESERVED=<first>-<last>.".Trim() }
+            }
+        }
+        $topology = @(Get-CpuTopology)
+        if (-not $topology) { throw "Windows did not report its cores. Pass -Cpus." }
+        $sized = Select-EmulatorCpus $topology $emulators $reserved
+        $list = $sized.Cpus; $supply = $sized.Supply; $room = $sized.Room; $source = "sized for $emulators at once"
     }
-    if (-not @($list).Count) {
-        if ((Test-Path $profileFile) -and -not @($reserved).Count) { throw "This machine has a profile ($profileFile), but no emulator CPUs could be read from it. Pass -Cpus." }
-        $ranking = @(Get-CpuRanking)
-        if (-not $ranking) { throw "Windows did not report its core ranking. Pass -Cpus." }
-        $list = Select-LeastPreferredCpus $ranking @($ranking | ForEach-Object { $_.Cpu } | Where-Object { $reserved -notcontains $_ })
-        $source = "the cores Windows prefers least"
+    $problem = ""; $borrowed = @()
+    if ($emulators -gt $room) {
+        $problem = "$emulators at once need $($emulators * $ThreadsEach) CPUs; $source gives emulators $(@($supply).Count)$(if (@($supply).Count) { " (CPUs $(Format-Cpus $supply))" }), enough for $room.$(if ($chosen) { ' That is fine if the others are on different CPUs.' })"
+        # Everything is reserved: one emulator still starts, on the last cores.
+        $want = if ($bothAtOnce -and $job -eq 2) { $emulators * $ThreadsEach } elseif (-not @($supply).Count) { $ThreadsEach } else { 0 }
+        if ($want -and -not $chosen) {
+            $before = @($supply); $list = @(Add-PeoplesCpus @(Get-CpuTopology) $before $want)
+            $borrowed = @($list | Where-Object { $before -notcontains $_ })
+        }
     }
     [long]$mask = 0
     foreach ($c in $list) {
-        if ($c -ge [Math]::Min(64, [Environment]::ProcessorCount)) { throw "CPU $c (from $source) does not exist here." }
+        if ($c -ge $CpuCount) { throw "CPU $c (from $source) does not exist here." }
         $mask = $mask -bor ([long]1 -shl $c)
     }
     if ($mask -eq 0) { throw "No CPUs left for emulators (from $source)." }
-    New-Object PSObject -Property @{ Mask = $mask; Cpus = ($list -join ","); Source = $source }
+    $refuse = $problem -and -not $chosen -and -not $agreed -and ($job -gt 2 -or ($job -eq 2 -and -not $bothAtOnce))
+    New-Object PSObject -Property @{ Mask = $mask; Cpus = ($list -join ","); Source = $source; Room = $room; Problem = $problem; Warning = $warning; Borrowed = $borrowed; Refuse = [bool]$refuse }
 }
 
 # Sets affinity and priority, reads both back, and returns what did not take (nothing = success).
@@ -215,7 +280,7 @@ function Get-Me([int]$ownerPid = 0) {
     }
 }
 
-function Save-Record($emulator, $me, $cpus, [string]$priority) {
+function Save-Record($emulator, $me, $cpus, [string]$priority, [int]$job = 1, [bool]$bothAtOnce = $false) {
     New-Item -ItemType Directory -Force $OwnerDir | Out-Null
     $record = [ordered]@{
         serial = $emulator.Serial; port = $emulator.Port; avd = $emulator.Avd; headless = $emulator.Headless
@@ -224,6 +289,7 @@ function Save-Record($emulator, $me, $cpus, [string]$priority) {
         session = $me.session; hostSession = $me.hostSession; sessionFile = (Find-SessionFile $me.hostSession)
         ownerPid = $me.ownerPid; ownerStart = $me.ownerStart; ownerNamed = $me.ownerNamed
         project = (Get-Location).Path; recorded = (Get-Date).ToUniversalTime().ToString("o"); cpus = $cpus.Cpus; priority = $priority
+        emulators = $job; bothAtOnce = $bothAtOnce
     }
     $f = Get-RecordPath $emulator.Port
     $record | ConvertTo-Json | Set-Content "$f.tmp" -Encoding UTF8

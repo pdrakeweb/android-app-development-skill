@@ -25,7 +25,7 @@ coordinator:
 - An always-on build machine is available to run the coordinator, its emulator and its builds.
 - **The machine is shared and can't spare an unattended emulator** for minutes at a time.
 - In the cost table, "Releases are candidates only": the pipeline covers unit tests, builds and one
-  emulator launch, plus a scripted journey on minor and major releases once you have written one.
+  emulator launch, plus the device tests of §4 on minor and major releases once you have written them.
 - **A change needs a schema migration or touches an invariant.** That wants one careful session,
   in the root checkout, with a human watching (`permissions-storage-cloud.md`).
 
@@ -39,11 +39,14 @@ coordinator:
 - **A worker's own emulators** (the general rule) come from a script such as
   `worker-emu.ps1 start|stop|list [-Count 2]`:
   - console ports in a range kept for workers, apart from the coordinator's (the reference implementation
-    uses 5560 to 5574), with six emulators at most across all workers;
+    uses 5560 to 5574);
   - one AVD per port, wiped on every start, and headless (`-no-window`);
   - an owner record per emulator holding the worktree, so `stop` ends only its own;
   - every `adb` call passes `-s emulator-<port>`;
-  - the CPU placement and priority from `windows-toolchain-and-emulators.md`, like the coordinator's.
+  - started by `start-emulator.ps1`, like the coordinator's. It counts every running emulator, sizes the
+    cores, and says when there is no room (`windows-toolchain-and-emulators.md` §4). One emulator always
+    starts, slowly if it must. A pair that doesn't fit exits 5: run them in turn, or add `-BothAtOnce` if
+    the test is about two devices talking to each other. Don't pass `-Cpus` to get past it.
 - **Keep edits to shared files minimal:** the version catalog, root and app build files, settings,
   `gradle.properties`, the manifest. Touch one only when the feature can't work without it, with
   the smallest edit.
@@ -73,9 +76,19 @@ The queue diagram's "fast tests" step is JVM tests on Android.
 | Minor | An added `<uses-permission>`, `<activity>`, `<service>`, `<receiver>` or `<provider>` line in the manifest |
 | Minor | Two or more new Kotlin files in the UI packages. This stands in for "new screens", so a new shared component counts too |
 
-**The full journey** for minor and major releases needs one emulator per device in the flow, such as two
-for an app that pairs phones. Its upgrade check is `adb install -r` of the new release APK over the
-previous one, with data in place. Keep each release's APK, so the script has one to start from.
+**The three layers of release tests,** on Android:
+
+- **The core test's upgrade check** is `adb install -r` of the new release APK over the previous one, with
+  data in place. Keep each release's APK, so the script has one to start from.
+- **The super-suite runs when the diff touches** `minSdk`, `targetSdk` or `compileSdk`; the Android Gradle
+  Plugin, Gradle, Kotlin or JDK version; R8 or ProGuard rules; the manifest; Room's exported schemas; or
+  encryption, keystore or signing code and config.
+- **A test needs one emulator per device in its flow:** two for pairing and sync, one for everything else.
+  Test two Android versions one after the other on one emulator's worth of cores. Pass `-Emulators 2` on
+  the first start, so that cores for both are found or refused before anything runs, and `-BothAtOnce` for
+  a pairing or sync test that has to run even on a full machine.
+- **Progress** is a new step in the script's log, or a changed `uiautomator dump`. A system ANR, or a boot
+  that is slow but moving, points at a starved machine: exit 2.
 
 ---
 
@@ -157,9 +170,13 @@ The central checks, in their Android form (the general table has the generic row
 
 ### A shared or streamed workstation
 
-- Run the watcher at low priority; Gradle, the emulator and Claude inherit it.
-- Keep the CI emulator headless (`-no-window`), on its own port, and off the cores reserved for
-  people and streams. Shut it down after each run. `start-emulator.ps1` and `stop-emulator.ps1` do this
+- Run the watcher at low priority. **Gradle doesn't simply inherit it:** `org.gradle.priority=low` ties
+  builds with the emulators, and a warm daemon keeps the priority it started with
+  (`windows-toolchain-and-emulators.md` §4, "Builds rank below emulators").
+- **Every other project's builds too:** put that line in `~/.gradle/gradle.properties`, once for the whole machine
+  (`windows-toolchain-and-emulators.md` §2). The watcher's own priority does nothing about another project's build.
+- Keep the CI emulator headless (`-no-window`), on its own port, and off the lowest-numbered cores, which
+  are for people and streams. Shut it down after each run. `start-emulator.ps1` and `stop-emulator.ps1` do this
   (`windows-toolchain-and-emulators.md` §4 and §8); pass `-OwnerPid` from a script outside Claude Code.
 - **A clean shutdown can make the other headless emulators use a full core each** while idle. `stop-emulator.ps1`
   prevents that; a bare `adb emu kill` doesn't, so the watcher clears it too (§6). The check and the one-line
