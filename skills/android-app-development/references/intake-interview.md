@@ -5,8 +5,13 @@ Android overlay for `app-development:intake-interview.md`. Read that first; this
 **How it slots in.** Question numbers are the general file's numbers, so `Q4` means the same thing in
 both. The general file leaves Q3, Q4 and Q8 as slots: ask them from here, at that point in the
 sequence and in the same batches of 2–4. The other sections here add to the general question of the
-same number (Q0, Q2, Q5, Q7, Q10) or to the dynamic follow-ups. Ask Q0 first and alone, as the general
-file says.
+same number (Q0, Q2, Q5, Q7, Q10) or to the dynamic follow-ups. Settle Q0 first, as the general file says:
+infer it when you already know, ask it alone when you don't.
+
+**These questions get rows in the interview record too** (`app-development:intake-interview.md`, "The
+interview record"). Q3, Q4 and Q8 have their own rows; every follow-up row below that fires goes in
+`Triggers`, with an `F` row for each. The check there covers both files' questions, and it must pass before
+the spec is written.
 
 **Contents**
 
@@ -81,7 +86,9 @@ and record it as your decision. `platform-currency.md` §9 maps each answer to t
 
 Then, separately: **which specific device(s) will you actually test on?** (*"a Wear OS 4
 smartwatch"*, *"a 12-inch Android tablet"*, *"my current-generation Pixel"*). The named device
-matters more than any number, because it decides:
+matters more than any number. Ask with it: **do you test on it by hand, or can it stay plugged into the build
+machine with USB debugging on, and from what date?** Until then only an emulator is available, and everything it
+can't prove (speed, the secure chip, video decoding, vendor behaviour) waits. The named device decides:
 
 - **which Android versions must actually be tested**, not just declared supported;
 - **the shipping ABI** — the chip type the app's native code is built for. If it ships to ARM
@@ -189,6 +196,12 @@ Rows for the general file's trigger table:
 
 | An answer of… | asks next |
 |---|---|
+| **Photos, video, audio or documents the person already has** | Which formats must play? What a phone can decode varies by model, and an emulator's decoders aren't a phone's. For one the phone can't: say which format it is and stop, or bundle a software decoder (a larger app, more battery, a licence to follow)? |
+| **Files arrive from other apps** | From the share sheet, from tapping a file, or only from a picker inside the app? If the app can be locked: hold the file open until it is unlocked, or copy it into private storage first (`product-ux.md` §11)? A promise that nothing is stored unencrypted rules the plain copy out. Should the app offer to delete the original? It often can't: the sender lends access to read, not to delete |
+| **It locks, or encrypts with a key kept in the phone** | Is fingerprint or face enough on its own, or an addition to a PIN? What happens on a phone without a separate secure chip: carry on with weaker protection and say so, or refuse? The key doesn't survive a move to a new phone, so what opens the data there? Are screenshots always blocked, or is there a setting (`product-ux.md` §9)? "Always" also blanks the test screenshots, so plan how tests see the screen |
+| **A promise about the network** | No `INTERNET` permission at all, which Android then enforces, or the permission for named uses, which only your own checks enforce? Libraries can add the permission to the merged manifest and can carry connection code the app never calls. Does that unused code break the promise, or is it enough that nothing calls it? |
+| **Backup or sync through a cloud folder** | Which app provides the folder, and is it on every phone? Does it work with Android's folder picker (Google Drive does: `device-sync.md` §6)? Check a claim that it doesn't on a phone, not in a forum post |
+| **Installed outside Play, and updated later** | How does each person get version two: a shared Drive folder the app reads (`releasing.md` §5), public releases, or by hand? A private GitHub repository needs an account and access for everyone who installs. Who creates the signing key, and where is its second copy? **Every update must carry the same key.** Without it, everyone has to uninstall, which deletes the app's data. Settle this before the first build someone keeps |
 | **Watch in scope** | Which Wear OS versions does the target watch *actually run* today? Tiles or complications? What shows when unpaired? Is the watch a sensor source or the primary UI? Battery expectations for continuous sensing? |
 | **Background operator** | What wakes it (schedule, sensor, push, boot)? Foreground-service type? What must survive Doze and reboot? What's the user-visible evidence it's running — and what does it show when it has silently stopped? |
 | **Kiosk** | Orientation locked? Screen kept on? What happens on an incoming call or a system dialog? Is there a way out of the kiosk, and who's allowed to take it? **If a tablet is in scope, do not plan on a manifest orientation lock** — at `targetSdk` 36 those restrictions are ignored on screens ≥600dp, so a portrait-locked design gets a landscape window anyway. A temporary opt-out property exists and stops working at `targetSdk` 37, so it buys migration time and is not a design (`platform-currency.md` §4). Decide the adaptive layout now, not after the first tablet screenshot |
