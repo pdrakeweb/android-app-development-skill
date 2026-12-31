@@ -65,6 +65,14 @@ try {
     Check "CPU lists are printed short" (Format-Cpus 0, 1, 2, 5, 7, 8) "0-2,5,7-8"
     "POOL=0-1", "RESERVED=3" | Set-Content $env:FENCED_LOAD_CONFIG
     Check "fenced-load: its reserved CPUs count, its pool does not" (Get-EmulatorCpus).Cpus "2"
+    $cpuCount = 32
+    foreach ($line in 'RESERVED=16-31', 'RESERVED="16-31"', "RESERVED = '16-31'", 'RESERVED=16 - 31', 'RESERVED=16-23, 24-31   # people') {
+        $line | Set-Content $env:FENCED_LOAD_CONFIG; $r = Get-EmulatorCpus
+        Check "fenced-load: $line" "$(Format-Cpus ($r.Cpus -split ',' | ForEach-Object { [int]$_ })) '$($r.Warning)'" "12-15 ''"
+    }
+    'RESERVED=most of them' | Set-Content $env:FENCED_LOAD_CONFIG; $r = Get-EmulatorCpus
+    Check "fenced-load: reserved CPUs it can't read: one starts, with a warning" "$($r.Refuse) $(Format-Cpus ($r.Cpus -split ',' | ForEach-Object { [int]$_ })) $([bool]($r.Warning -match "^RESERVED in .* can't be read \(most of them\)"))" "False 28-31 True"
+    $cpuCount = 4; "POOL=0-1", "RESERVED=3" | Set-Content $env:FENCED_LOAD_CONFIG
     $env:ANDROID_EMULATOR_CPUS = "0-1"
     Check "the variable wins over sizing" (Get-EmulatorCpus).Cpus "0,1"
     Check "-Cpus wins over the variable" (Get-EmulatorCpus "1").Cpus "1"
@@ -93,6 +101,8 @@ try {
         $line | Set-Content (Join-Path $machines "testhost.md"); $r = Get-EmulatorCpus
         Check "a range that cannot be used ('$line') is the same" "$(Show $r) $([bool]$r.Warning)" "4-7 True"
     }
+    "- Reserved for people and streaming: CPUs 0-3.", "- Deliberate load and long background work: CPUs 6-7, fenced-load's POOL." | Set-Content (Join-Path $machines "testhost.md")
+    Check "a profile that names CPUs only for load leads to sizing" (Get-EmulatorCpus).Source "sized for 1 at once"
     $threw = $false; try { [void](Get-EmulatorCpus "40") } catch { $threw = $true }
     Check "a CPU typed in -Cpus that does not exist is an error" $threw "True"
     Check "-Cpus overrides the profile, without a warning" "$((Get-EmulatorCpus '1').Cpus)$((Get-EmulatorCpus '1').Warning)" "1"

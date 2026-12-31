@@ -415,8 +415,10 @@ days earlier, by sessions that were gone.
 
 1. `-Cpus 4-7`, then the `ANDROID_EMULATOR_CPUS` variable.
 2. The machine's own profile, if the `home-lab-workstation` skill is installed: a line such as
-   `- Emulators: CPUs <first>-<last>`. If it has no usable range, the script warns and goes on to 3. The `fenced-load` skill's
-   pool is for deliberate load and isn't used; its reserved CPUs are left alone too.
+   `- Emulators: CPUs <first>-<last>`. Without one, a line that names an allowed pool, such as `- Allowed pool for background
+   work: CPUs 16-23`, is used the same way: a fixed range, not sized. **For sizing, have neither line.** If the profile has no
+   usable range, the script warns and goes on to 3. `fenced-load.conf` is another file: its `POOL` is for deliberate load and
+   isn't used, and its `RESERVED` CPUs are left alone too. If `RESERVED` can't be read, the script warns and starts anyway.
 3. Otherwise sized when it starts, from need and supply:
    - **Need:** the emulators this job runs at once (`-Emulators 2`; say it on the first start) plus those
      already running, any project's, times 4 logical CPUs. **Why 4:** one measured while busy used about

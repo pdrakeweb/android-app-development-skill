@@ -158,7 +158,13 @@ function Get-EmulatorCpus([string]$Cpus = "", [int]$emulators = 1, [int]$job = 1
     else {
         # That file's POOL is for deliberate load, not for emulators. Its RESERVED is for people.
         if (Test-Path $loadConf) {
-            foreach ($line in Get-Content $loadConf) { if ($line -match '^\s*RESERVED\s*=\s*([\d, -]+)') { $reserved = @(ConvertTo-CpuList $Matches[1]) } }
+            # Written by hand: RESERVED=0-15, "0-15", 0 - 15, with or without a comment after it.
+            foreach ($line in Get-Content $loadConf) {
+                if ($line -notmatch '^\s*RESERVED\s*=([^#;]*)') { continue }
+                $said = $Matches[1] -replace '["'']', '' -replace '\s*-\s*', '-'
+                try { $reserved = @(ConvertTo-CpuList $said) }
+                catch { $warning = "$warning RESERVED in $loadConf can't be read ($($said.Trim())), so emulators may get CPUs it keeps for people. Write it as RESERVED=<first>-<last>.".Trim() }
+            }
         }
         $topology = @(Get-CpuTopology)
         if (-not $topology) { throw "Windows did not report its cores. Pass -Cpus." }
