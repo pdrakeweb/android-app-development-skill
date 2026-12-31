@@ -182,6 +182,8 @@ try {
         Check 'the pipeline takes them' (@(Test-Settings (Merge-Settings (Get-DefaultSettings) $s)) -join '; ') ''
         $gradle = "android {`n    defaultConfig {`n        versionCode = 41`n        versionName = `"1.4.2`"`n"
         Check 'and finds the version' "$((Get-VersionPattern $s.version.pattern).Match($gradle).Groups['version'].Value) $((Get-CodePattern $s.version.code).Match($gradle).Groups['code'].Value)" '1.4.2 41'
+        $scan = Join-Path (Split-Path $common) 'check-scripts.ps1'
+        if (Test-Path $scan) { $said = @(& pwsh -NoProfile -File $scan -Path (Split-Path $PSScriptRoot -Parent) 6>&1); Check 'no script overwrites its own parameters' "$LASTEXITCODE $($said | Select-Object -SkipLast 1)" '0 ' }
     } else { Write-Host '      app-development with a pipeline skill not found: the settings were not read by it' }
 } finally {
     foreach ($v in $saved.Keys) { [Environment]::SetEnvironmentVariable($v, $saved[$v]) }
