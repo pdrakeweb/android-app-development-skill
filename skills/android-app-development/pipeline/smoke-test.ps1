@@ -20,7 +20,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'apk-lib.ps1')
 function End([int]$code, [string]$why) { Write-Host $why; $script:exit = $code }
-$script:exit = 0
+$script:exit = 2      # until something says otherwise: a mistake in here is never a pass
 if (-not $LogDir) { $LogDir = Join-Path ([IO.Path]::GetTempPath()) "smoke-$PID" }
 New-Item -ItemType Directory -Force $LogDir | Out-Null
 try { $sdk = Get-AndroidSdk } catch { Write-Host "$($_.Exception.Message)"; exit 2 }
@@ -61,6 +61,8 @@ try {
     if ($r.Verdict -eq 'starved' -and $env:PIPELINE_BUSY) { Set-Content $env:PIPELINE_BUSY $r.Text }
     if ($r.Verdict -eq 'ok') { End 0 "$Package opened and stayed open: $($r.Text)" }
     else { if ($r.Crash) { Write-Host $r.Crash }; End $SmokeWords[$r.Verdict][0] "$Package`: $($SmokeWords[$r.Verdict][1]) ($($r.Text)). Log: $log" }
+} catch {
+    End 2 "smoke-test.ps1 itself failed, so nothing was tested: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
 } finally {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $tools 'stop-emulator.ps1') -Port $Port -OwnerPid $PID *>> (Join-Path $LogDir 'emulator.log')
     exit $script:exit

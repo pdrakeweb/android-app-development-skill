@@ -158,6 +158,8 @@ app-development plugin. They run from the plugin, so an update reaches every pro
 | `refuse-schema.ps1` | Would this pre-release upgrade the database past what the release can open? |
 | `tick.ps1` | For `watcher.tick`: clears the emulators' shared quit signal (§6) |
 
+- **The Gradle checks run at `Idle`, with a daemon of their own.** **Why:** a build at the emulators' priority takes half of what they
+  need, and the `-D` options are what keeps Gradle from raising itself (`windows-toolchain-and-emulators.md` §4).
 - **Use an emulator of its own for the smoke test.** It uninstalls the app first, with its data.
 - **It asks the phone its name before it installs anything.** **Why:** two emulators can be started on one port. The first gets
   it and the second runs on with none, so by its port alone another project's phone would be used and wiped.
@@ -169,6 +171,8 @@ app-development plugin. They run from the plugin, so an update reaches every pro
   `<release>.<n>` with the release's own `versionCode`. `check-apk.ps1` refuses anything else.
 - **How far it's proven:** the rules are tested with made-up phones and APK details (`tools/test-pipeline-kit.ps1`). The same
   rules ran on real emulators in the reference implementation. **These copies haven't been run on a real emulator or APK yet.**
+- **`.worktreeinclude`** the git-ignored files a worker needs to build: `local.properties`, local
+  secrets. Never personal data or build outputs.
 
 ### Tests on several emulators
 
@@ -192,7 +196,8 @@ and what to run from the pipeline's `PIPELINE_SUITES`. How the test ends decides
     other. With one of those ports taken, new phones are set up instead.
   - **Made again each month.** Saved phones never test the first run, and get older than any real user's.
   - Have `-SetUp` leave the previous release installed, and `-Run` put the new one over it: that is the update check (§4).
-- **Allow about 5 GB of memory for each phone,** or nothing starts. `"roomGb": 10` in the pipeline's `watcher` settings has it wait
+- **Allow about 5 GB of memory for each phone.** One always starts, with a warning when there's less. Two don't, unless the check
+  says `-EvenIfFull`; more than two never do. `"roomGb": 10` in the pipeline's `watcher` settings has it wait
   for a pair's worth. With less, one computer ran out, and a boot took 20 minutes to fail.
 - **Two pairs, `-Phones 4 -AtLeast 2`, are worth it when there's room:** 18 minutes against 35 for everything, in the reference
   implementation. Your test splits the work over the phones in `DEVICE_SERIALS`. Without the room it gets two.
@@ -201,9 +206,6 @@ and what to run from the pipeline's `PIPELINE_SUITES`. How the test ends decides
 - **How far it's proven:** whose fault, room, reach and the saved phones are tested with made-up phones, and the probe on a real
   computer. The reference implementation's own version runs on real emulators. **This script hasn't started one yet:** watch its
   first run.
-
-- **`.worktreeinclude`** the git-ignored files a worker needs to build: `local.properties`, local
-  secrets. Never personal data or build outputs.
 
 ---
 

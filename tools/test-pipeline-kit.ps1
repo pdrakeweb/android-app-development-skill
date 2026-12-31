@@ -111,6 +111,9 @@ try {
     Check "a test that didn't get to an answer is no failed app" "$(Fault 2 '' '') $(Fault -1 '' '') $(Fault 9 'starved' '')" '2 2 2 busy'
     Check 'memory for two pairs, for one, for none' "$(Select-PhoneCount 4 2 20) $(Select-PhoneCount 4 2 19.9) $(Select-PhoneCount 4 2 9.9)" '4 2 0'
     Check 'and never fewer than the test can do with' (Select-PhoneCount 4 4 19.9) 0
+    Check 'one phone is never refused' "$(Select-PhoneCount 1 1 0.5) $(Select-PhoneCount 2 1 4)" '1 1'
+    Check 'two are, unless the caller insists; four are either way' "$(Select-PhoneCount 2 2 9) $(Select-PhoneCount 2 2 9 $true) $(Select-PhoneCount 4 2 9 $true) $(Select-PhoneCount 4 4 9 $true)" '0 2 2 0'
+    Check "people's processors only for two that talk to each other" "$((Get-StartOptions 1 $false) -join ' ')|$((Get-StartOptions 2 $false) -join ' ')|$((Get-StartOptions 2 $true) -join ' ')|$((Get-StartOptions 4 $false) -join ' ')" '|-Emulators 2 -BothAtOnce|-Emulators 2|-Emulators 4'
 
     $csv = "$T/load.csv"; $now = Get-Date; $s0 = [DateTimeOffset]::new($now).ToUnixTimeSeconds()
     Check 'no measure is no excuse' "$(Get-Starvation $csv $now)$(Get-Starvation '' $now)" ''
@@ -160,6 +163,35 @@ try {
         Write-Host "      the probe waited $alone% beside what else this computer does, $crowded% beside a busy thread on its processor"
         Check 'the probe feels a crowded processor' ([int]$crowded -gt $WaitedAt)
         Check 'memory can be read' ((Get-FreeGb) -gt 0)
+    }
+    if ($IsWindows) {
+        # The two scripts whole, with a made-up SDK and made-up emulator scripts: copies of them, so that nothing real can be reached.
+        $fake = "$T/fake"; New-Item -ItemType Directory -Force "$fake/pipeline", "$fake/scripts", "$fake/sdk/platform-tools", "$fake/sdk/emulator" | Out-Null
+        Copy-Item "$kit/*.ps1" "$fake/pipeline"; foreach ($exe in 'platform-tools/adb.exe', 'emulator/emulator.exe') { Copy-Item "$env:SystemRoot/System32/where.exe" "$fake/sdk/$exe" }
+        'param([string]$Avd, [int]$Port, [switch]$Headless, [string]$Extra, [int]$TimeoutSec, [int]$OwnerPid, [int]$Emulators, [switch]$BothAtOnce)', "Add-Content '$fake/said.txt' `"start `$Avd `$Emulators `$BothAtOnce`"; exit 0" | Set-Content "$fake/scripts/start-emulator.ps1"
+        "param([int]`$Port, [int]`$OwnerPid); Add-Content '$fake/said.txt' 'stop'; exit 0" | Set-Content "$fake/scripts/stop-emulator.ps1"
+        "function Get-AndroidSdk { '$fake/sdk' }; function Confirm-Avd { }; function Test-AvdSays { `$true }; function Install-Apk { throw 'a mistake in here' }" | Add-Content "$fake/pipeline/apk-lib.ps1"
+        'function Get-FreeGb { [double]$env:FAKE_FREE }' | Add-Content "$fake/pipeline/device-lib.ps1"
+        'x' | Set-Content "$fake/app.apk"
+        $said = "$(& pwsh -NoProfile -File "$fake/pipeline/smoke-test.ps1" -Package $app -Avd x -Apk "$fake/app.apk" -LogDir "$fake/logs" 2>&1)"
+        Check 'a smoke test that breaks is no pass' "$LASTEXITCODE $($said -match 'itself failed.*a mistake in here')" '2 True'
+        Check 'and its phone is stopped' (Get-Content "$fake/said.txt" -Tail 1) 'stop'
+        # Through cmd, into a file: that is when a child's words turn into XML.
+        function Device([string]$free, [string]$more) {
+            $env:FAKE_FREE = $free; $env:PIPELINE_BUSY = "$fake/busy.txt"; Remove-Item "$fake/busy.txt", "$fake/said.txt" -ErrorAction SilentlyContinue
+            & cmd /c "pwsh -NoProfile -File `"$fake/pipeline/device-test.ps1`" -Avd x -Alone -LogDir `"$fake/logs`" $more > `"$fake/out.txt`" 2>&1"
+            $code = $LASTEXITCODE; $env:PIPELINE_BUSY = $null; "$code $(Test-Path "$fake/busy.txt")"
+        }
+        $hello = '-Run "Write-Host hello; Write-Error -ErrorAction Continue oops; exit 0"'
+        Check 'two phones, start to end' (Device 64 "-Phones 2 $hello") '0 False'
+        Check 'each started and stopped, and not on people''s processors' ((Get-Content "$fake/said.txt") -join ', ') 'start x_a 0 False, start x_b 0 False, stop, stop'.Replace(' 0 ', $(if ((Get-Command "$fake/scripts/start-emulator.ps1").Parameters.ContainsKey('Emulators')) { ' 2 ' } else { ' 0 ' }))
+        $out = Get-Content "$fake/out.txt" -Raw
+        Check 'what the test says stays plain text' "$($out -match '(?m)^hello') $($out -match 'oops') $($out -match 'CLIXML|<Obj')" 'True True False'
+        Check 'one phone starts with little memory' (Device 2 "-Phones 1 $hello") '0 False'; Check 'and it says so' ((Get-Content "$fake/out.txt" -Raw) -match 'WARNING: 2 GB of memory')
+        Check 'two do not: the machine''s fault' (Device 6 "-Phones 2 $hello") '2 True'; Check 'and it says how to' ((Get-Content "$fake/out.txt" -Raw) -match '-EvenIfFull starts them anyway')
+        Check 'unless it is told to' (Device 6 "-Phones 2 -EvenIfFull $hello") '0 False'
+        Check 'a wait that ran out is then the machine''s fault' (Device 6 '-Phones 2 -EvenIfFull -Run "exit 1"') '2 True'
+        Check 'and a crash still the app''s' (Device 6 '-Phones 2 -EvenIfFull -Run "exit 3"') '1 False'
     }
     # Without an SDK, it ends as the machine's fault and starts nothing.
     Push-Location (New-Item -ItemType Directory "$T/none")

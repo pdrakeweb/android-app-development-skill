@@ -7,11 +7,15 @@ $WaitedAt = 35      # percent of the time an emulator's work waited for a proces
 
 # Free memory in GB. The lower of what's free now and what Windows can still promise: it can have the first and be out of the second.
 function Get-FreeGb { $o = Get-CimInstance Win32_OperatingSystem; [Math]::Min($o.FreePhysicalMemory, $o.FreeVirtualMemory) / 1MB }
-# How many phones to start: all that were asked for, else the fewest the test can do with, else 0.
-function Select-PhoneCount([int]$Wanted, [int]$AtLeast, [double]$Free, [double]$Each = $PhoneGb) {
+# How many phones to start: all that were asked for, else the fewest the test can do with. Without room for those: one is never
+# refused, two only start when the caller said -EvenIfFull, and more don't (0).
+function Select-PhoneCount([int]$Wanted, [int]$AtLeast, [double]$Free, [bool]$EvenIfFull, [double]$Each = $PhoneGb) {
     foreach ($n in $Wanted, $AtLeast) { if ($n -ge 1 -and $Free -ge $n * $Each) { return $n } }
+    if ($AtLeast -eq 1 -or ($AtLeast -eq 2 -and $EvenIfFull)) { return $AtLeast }
     0
 }
+# What start-emulator.ps1 is told about the others. -BothAtOnce takes people's processors, so only for two that talk to each other.
+function Get-StartOptions([int]$Count, [bool]$Alone) { if ($Count -gt 1) { '-Emulators'; $Count; if ($Count -eq 2 -and -not $Alone) { '-BothAtOnce' } } }
 
 # ---- the processor the phones didn't get ----
 
@@ -74,6 +78,17 @@ function Save-Phones($Adb, [string[]]$Avds, [int[]]$Ports, [string]$Snapshot, [s
 }
 
 # ---- whose fault ----
+
+# One of the project's commands. Its exit code, or 2 when it threw, or ran past $until. -OutputFormat Text: a command given this way
+# otherwise writes to a log as XML, with the computer's and the user's name in it.
+function Invoke-Test([string]$Line, [datetime]$Until) {
+    $code = "`$ErrorActionPreference = 'Stop'; `$global:LASTEXITCODE = 0`ntry { & {`n$Line`n}; exit `$LASTEXITCODE } catch { Write-Host `"`$_`"; exit 2 }"
+    $i = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path); $i.UseShellExecute = $false; $i.WorkingDirectory = (Get-Location).Path
+    foreach ($a in '-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) { $i.ArgumentList.Add($a) }
+    $p = [Diagnostics.Process]::Start($i)
+    if (-not $p.WaitForExit([int][Math]::Max(1000, ($Until - (Get-Date)).TotalMilliseconds))) { $p.Kill($true); Write-Host 'Stopped: out of time.'; return 2 }
+    $p.ExitCode
+}
 
 # What the project's own test ended with, and what that means for the change:
 #   0  passed

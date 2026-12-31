@@ -12,10 +12,10 @@
   },
   "suite": {
     "checks": [
-      { "name": "unit-tests", "run": ".\\gradlew.bat --console=plain testDebugUnitTest testReleaseUnitTest" },
-      { "name": "signing-key", "on": "release", "infra": "any", "run": ".\\gradlew.bat --console=plain :app:validateSigningRelease" },
-      { "name": "release-build", "on": "release", "run": ".\\gradlew.bat --console=plain :app:assembleRelease :app:bundleRelease" },
-      { "name": "debug-build", "on": "merge", "run": ".\\gradlew.bat --console=plain :app:assembleDebug" },
+      { "name": "unit-tests", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain testDebugUnitTest testReleaseUnitTest" },
+      { "name": "signing-key", "on": "release", "infra": "any", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain :app:validateSigningRelease" },
+      { "name": "release-build", "on": "release", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain :app:assembleRelease :app:bundleRelease" },
+      { "name": "debug-build", "on": "merge", "priority": "idle", "run": ".\\gradlew.bat '-Dorg.gradle.priority=normal' \"-Dorg.gradle.daemon.registry.base=$HOME/.gradle/daemon-idle\" --console=plain :app:assembleDebug" },
       { "name": "check-apk", "on": "release", "infra": [2], "run": "pwsh -NoProfile -File \"{kit}/check-apk.ps1\" -Package <your.app.id>" },
       { "name": "smoke", "infra": [2], "minutes": 40, "run": "pwsh -NoProfile -File \"{kit}/smoke-test.ps1\" -Package <your.app.id> -Avd <yourapp>_ci" },
       { "name": "core", "layer": "core", "infra": [2, 124], "minutes": 90, "run": "pwsh -NoProfile -File \"{kit}/device-test.ps1\" -Avd <yourapp>_test -Phones 2 -SetUp \"<your set-up script>\" -Run \"<your test script>\"" }
