@@ -66,6 +66,14 @@ else
   printf '      not Windows — skipping the emulator ownership test\n'
 fi
 
+# The phone manager: its own tests and the settings examples in its reference.
+if command -v python >/dev/null 2>&1; then PY=python; else PY=python3; fi
+if out="$("$PY" tools/test-phone-fleet.py 2>&1)"; then
+  ok "phone manager ($(printf '%s' "$out" | tr '\n' ',' | tr -d '\r'))"
+else
+  bad "phone manager:"; printf '%s\n' "$out" | tail -40 | sed 's/^/        /'
+fi
+
 # The Android checks for app-development's pipeline: pure rules and made-up phones, so they run wherever PowerShell 7 is.
 if command -v pwsh >/dev/null 2>&1; then
   if out="$(pwsh -NoProfile -File tools/test-pipeline-kit.ps1 2>&1)"; then

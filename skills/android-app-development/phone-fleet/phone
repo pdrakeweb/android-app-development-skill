@@ -1,0 +1,5 @@
+#!/bin/sh
+# For Git Bash, which does not find phone.cmd by the name "phone".
+here=$(cd "$(dirname "$0")" && pwd -W 2>/dev/null || pwd)
+command -v python >/dev/null || { echo "Python 3.12 is not on PATH, so phone cannot run." >&2; exit 2; }
+exec python -I "$here/phonefleet/__main__.py" "$@"

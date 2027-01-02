@@ -8,3 +8,8 @@
 *.sh text eol=lf
 *.js text eol=lf
 *.json text eol=lf
+# cmd.exe needs CRLF, and sh needs LF.
+*.cmd text eol=crlf
+skills/android-app-development/phone-fleet/phone text eol=lf
+*.py text eol=lf
+skills/android-app-development/phone-fleet/templates/*.yml text eol=lf

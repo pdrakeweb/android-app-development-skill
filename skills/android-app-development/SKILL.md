@@ -89,6 +89,7 @@ Three consequences that bite immediately, all detailed in `platform-currency.md`
 | Raising `targetSdk`, or an app that "worked yesterday" broke after a target bump or an Android update | `references/target-sdk-gotchas.md` |
 | Choosing a Google skill to defer to, using Android CLI, or picking a test/device-control tool | `references/ecosystem.md` |
 | Starting a new app, or splitting a sub-project out of a monorepo | `references/bootstrapping.md` |
+| Several sessions or projects on one Windows PC need emulators; "the emulator is in use"; builds in one line; phone tests here or on GitHub | `references/phone-fleet.md` |
 | Setting up a machine, or creating/booting phone, tablet, or Wear OS emulators; an idle emulator that uses a full CPU core | `references/windows-toolchain-and-emulators.md` |
 | Android glossary in plain words, and toolchain setup by audience level | `references/user-calibration.md` |
 | Material roles, theme generation, Compose and JVM design tooling | `references/design-phase.md` |
@@ -128,6 +129,7 @@ Prose instructions get skipped on turn forty. These do not — run them instead 
 | `${CLAUDE_SKILL_DIR}/scripts/verify-install.sh` | Did the APK install, launch, reach the foreground, and survive without crashing? **Wipes the app's data first** — pass `--keep-data` when that matters (`lifecycle.md` Phase 3) |
 | `${CLAUDE_SKILL_DIR}/scripts/verify-artifact.sh` | Does the release APK carry a v2+ signature, and the ABIs and targetSdk you expected? The signature check is unconditional; ABI and targetSdk are only *asserted* when you pass `--expect-abi` / `--expect-target`, and only reported otherwise. It reads APKs, not `.aab` bundles |
 | `node ${CLAUDE_SKILL_DIR}/scripts/qrun.js -- <command>` | What failed, in a few lines, without the rest of the log entering context? Runs any command, prints a one-line result or only the failure blocks, saves the full log, and exits with the command's own code. Copy it into a project as `tools/qrun.js`; with the plugin installed, Gradle output is filtered automatically (`context-economy.md` §3) |
+| `${CLAUDE_SKILL_DIR}/phone-fleet/phone` | Windows: whose turn is it for a phone? Owns the emulators, lends clean ones to every session, and lines up builds. **The first use on a PC asks the person questions:** read `references/phone-fleet.md` §2 before you run it. When it is set up, use it and not the two scripts below |
 | `${CLAUDE_SKILL_DIR}/scripts/start-emulator.ps1` | Windows: is this emulator booted, **on cores sized to fit beside the others, at low priority**, with an owner on record, and with its window on screen if it has one? Use it for every emulator start, headless (`-Headless`) or not |
 | `${CLAUDE_SKILL_DIR}/scripts/stop-emulator.ps1` | Windows: which emulators are running, whose are they, and are they healthy (`-List`)? Stops yours (`-Port`, `-Mine`) and those left behind (`-Sweep`), never anyone else's |
 | `${CLAUDE_SKILL_DIR}/scripts/fit-emulator-windows.ps1` | Are the emulator windows a person must use fully on screen and inside the usable area? Windows only; moves and resizes them, then prints where each ended up |
