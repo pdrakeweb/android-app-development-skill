@@ -44,6 +44,8 @@ wins.** Install this one *alongside* them, not instead of them.
 | `references/product-ux.md` | Overlay: navigation, snackbars, work that outlives the screen, app lock, screenshots and clipboard, upgrade and Auto Backup checks, graphics for TalkBack, the Android lines of the self-review |
 | `references/testing-and-bugs.md` | Overlay: ADB test plans, scripted journeys, screenshot testing, what the JVM can prove, MASVS, adaptive layout |
 | `references/releasing.md` | Overlay: `versionCode` and `versionName`, signing in CI, a tag-triggered APK build, repo hygiene for Gradle |
+| `references/phone-fleet.md` | The phone manager: emulators shared by every session on a Windows PC, its first questions, and its commands |
+| `phone-fleet/` | The phone manager itself (Python 3.12, no packages). Its tests are in `tools/phone-fleet-tests/` |
 | `references/parallel-development.md` | Overlay: what an Android release coordinator also owns: the emulator, Gradle, the signed build |
 | `references/context-economy.md` | Overlay: deny globs for Gradle intermediates, filtering Gradle output, `qrun` |
 | `references/device-sync.md` | Overlay: the Keystore key, NSD and the multicast lock, Nearby Connections permissions by API level, SAF folder writes, sharing the sync file on every launcher alias, WorkManager, the unlock broadcast on Android 14 |
@@ -179,6 +181,7 @@ a `scripts/` directory of its own.
 | `skills/android-app-development/scripts/verify-artifact.sh <apk> [--release]` | Right ABIs, `targetSdk`, v2+ signature, and not accidentally debuggable? |
 | `skills/android-app-development/scripts/start-emulator.ps1` | Windows: start an emulator at low priority, on cores sized from how many must run and how many there are, with an owner on record and its window on screen; fails if any of that is not so |
 | `skills/android-app-development/scripts/stop-emulator.ps1` | Windows: list emulators with their health and owner; stop yours and those left behind, never anyone else's |
+| `skills/android-app-development/phone-fleet/phone` | Windows: lends test phones to sessions in turn, and lines up builds. `phone setup` shows what to ask first |
 | `skills/android-app-development/scripts/fit-emulator-windows.ps1` | Windows: are the emulator windows a person must use on screen and inside the usable area? |
 
 ## A note on the examples

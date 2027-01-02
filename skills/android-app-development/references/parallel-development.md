@@ -36,6 +36,8 @@ coordinator:
 - **Fast JVM unit tests first.** Name every test task, including pure-JVM modules (§13). No release
   builds, no test that spends API credit. The full journey and release checks belong to the coordinator;
   paid tests stay with the owner.
+- **Where the phone manager is set up** (`phone-fleet.md`), workers and the coordinator borrow every phone from it, and run
+  builds with `phone build`. The rest of this point is for a PC without it.
 - **A worker's own emulators** (the general rule) come from a script such as
   `worker-emu.ps1 start|stop|list [-Count 2]`:
   - console ports in a range kept for workers, apart from the coordinator's (the reference implementation

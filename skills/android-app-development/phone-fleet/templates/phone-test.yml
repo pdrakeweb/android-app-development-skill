@@ -1,0 +1,108 @@
+# Runs this project's phone tests on one of GitHub's machines. Started by `phone test` of the phone fleet, never by a push.
+# Copy to .github/workflows/phone-test.yml on the default branch. No secrets, no signing keys, generated data only.
+name: Phone test
+run-name: Phone test ${{ inputs.id }} on Android ${{ inputs.android }}
+on:
+  workflow_dispatch:
+    inputs:
+      id: {description: The fleet's job id, required: true, type: string}
+      commit: {description: The commit to test, required: true, type: string}
+      android: {description: Android version, required: true, type: string}
+      api: {description: The system image's folder, required: true, type: string}
+      build: {description: Gradle tasks that build the tests, required: true, type: string}
+      run: {description: Gradle tasks that run them, required: true, type: string}
+permissions:
+  contents: read
+jobs:
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_AVD_HOME: /home/runner/avds
+      OUT: /home/runner/phone-test
+      ANDROID: ${{ inputs.android }}
+      API: ${{ inputs.api }}
+      BUILD: ${{ inputs.build }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: 17      # the one your project builds with
+      - name: Prepare the machine
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME" "$OUT/results"
+          sudo rm -rf /usr/share/dotnet /opt/ghc "$ANDROID_HOME/ndk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the Android image
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdk" --licenses > /dev/null || true
+          "$sdk" --install platform-tools emulator > /dev/null
+          for kind in google_apis google_apis_playstore; do
+            image="system-images;$API;$kind;x86_64"
+            if "$sdk" --install "$image" > /dev/null && [ -d "$ANDROID_HOME/system-images/$API/$kind/x86_64" ]; then
+              echo "IMAGE=$image" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "There is no image for $API"
+          exit 1
+      - name: Build the app and its tests
+        run: |
+          read -ra tasks <<< "$BUILD"
+          chmod +x gradlew
+          ./gradlew --no-daemon "${tasks[@]}"
+      - name: Start the phone
+        run: |
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n fleet -k "$IMAGE" -d pixel_7
+          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/fleet.avd/config.ini"
+          echo 'disk.dataPartition.size=4G' >> "$ANDROID_AVD_HOME/fleet.avd/config.ini"
+          nohup emulator -avd fleet -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$OUT/emulator.log" 2>&1 &
+          pid=$!
+          start=$SECONDS
+          # The same phone took 99 and 485 seconds, so only one that ended or takes far too long is given up.
+          until [ "$(timeout 20 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+            kill -0 "$pid" 2>/dev/null || { echo 'The emulator ended'; tail -50 "$OUT/emulator.log"; exit 1; }
+            [ $(( SECONDS - start )) -lt 1200 ] || { echo 'No boot within 20 minutes'; tail -50 "$OUT/emulator.log"; exit 1; }
+            sleep 2
+          done
+          echo "Started in $(( SECONDS - start )) s"
+          adb -s emulator-5554 logcat -G 16M
+          adb -s emulator-5554 shell cat /proc/sys/kernel/random/boot_id | tr -d '\r' > "$OUT/boot_id"
+      - name: Run the phone tests
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          nohup "$adb" -s emulator-5554 logcat -v threadtime > "$OUT/logcat.txt" 2>&1 &
+          read -ra tasks <<< "$RUN"
+          touch "$OUT/before"
+          code=0
+          ./gradlew --no-daemon --continue "${tasks[@]}" || code=$?
+          # The same phone, still there and never restarted? Without that the results do not count.
+          ok=false
+          now=$(timeout 60 "$adb" -s emulator-5554 shell cat /proc/sys/kernel/random/boot_id | tr -d '\r') || now=
+          [ -n "$now" ] && [ "$now" = "$(cat "$OUT/boot_id")" ] && ok=true
+          sleep 2
+          grep -aE 'TestRunner *: ' "$OUT/logcat.txt" > "$OUT/tests.log" || true
+          find . -path '*/build/outputs/androidTest-results/*' -name 'TEST-*.xml' -newer "$OUT/before" -exec cp --parents {} "$OUT/results/" \;
+          printf '{"commit": "%s", "android": %d, "phone_ok": %s, "tests_exit": %d}\n' "$(git rev-parse HEAD)" "$ANDROID" "$ok" "$code" > "$OUT/summary.json"
+          cat "$OUT/summary.json"
+          exit "$code"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: phone-test
+          retention-days: 7
+          # Not the phone's whole log: in a public repo everyone can read this. Add logcat.txt yourself if you need it.
+          path: |
+            /home/runner/phone-test/summary.json
+            /home/runner/phone-test/tests.log
+            /home/runner/phone-test/results
+            /home/runner/phone-test/emulator.log

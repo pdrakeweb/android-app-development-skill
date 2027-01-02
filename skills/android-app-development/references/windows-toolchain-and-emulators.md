@@ -385,6 +385,9 @@ is roughly 1–1.5 GB.
 
 ## 4 · Booting, installing, and launching
 
+**If `phone list` works on this PC, borrow a phone** (`phone-fleet.md`) and skip the starting and stopping below. The manager
+counts an emulator started beside it, but cannot lend it or clean it up.
+
 ### Boot
 
 **Rule (Windows): every emulator start goes through `start-emulator.ps1`,** with a window or without.
